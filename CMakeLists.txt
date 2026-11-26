@@ -28,6 +28,7 @@ endif()
 add_library(whistle_ptt_core STATIC
   src/ptt_stub.c
   src/stt_cactus.c
+  src/audio_alsa.c
 )
 target_include_directories(whistle_ptt_core PUBLIC
   "${CMAKE_SOURCE_DIR}/include"
@@ -44,7 +45,13 @@ target_link_libraries(whistle_ptt_core PUBLIC
   pthread
   m
   dl
+  asound
 )
+if(ALSA_FOUND)
+  target_include_directories(whistle_ptt_core PRIVATE ${ALSA_INCLUDE_DIRS})
+  target_compile_options(whistle_ptt_core PRIVATE ${ALSA_CFLAGS_OTHER})
+endif()
+
 
 add_executable(whistle-ptt src/main.c)
 target_link_libraries(whistle-ptt PRIVATE whistle_ptt_core)
@@ -61,9 +68,19 @@ if(WPTT_BUILD_TESTS)
     "WHISTLE_SILENCE_WAV=\"${WHISTLE_SILENCE_WAV}\""
   )
   add_test(NAME test_stt_silence COMMAND test_stt_silence)
+
+  add_executable(test_audio_format tests/test_audio_format.c)
+  target_link_libraries(test_audio_format PRIVATE whistle_ptt_core)
+  add_test(NAME test_audio_format COMMAND test_audio_format)
 endif()
 
 message(STATUS "WHISTLE_CACT=${WHISTLE_CACT}")
 message(STATUS "WPTT_CACTUS_DIR=${WPTT_CACTUS_DIR}")
 
-include(${CMAKE_SOURCE_DIR}/cmake/track_b.cmake)
+# Subagent B overlay/paste (optional). Disable with -DWPTT_ENABLE_TRACK_B=OFF
+# when Track B sources are mid-edit and would block core/audio/stt builds.
+option(WPTT_ENABLE_TRACK_B "Include cmake/track_b.cmake (overlay/paste)" ON)
+if(WPTT_ENABLE_TRACK_B AND EXISTS "${CMAKE_SOURCE_DIR}/cmake/track_b.cmake")
+  include("${CMAKE_SOURCE_DIR}/cmake/track_b.cmake")
+endif()
+
