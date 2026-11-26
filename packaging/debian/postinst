@@ -10,7 +10,12 @@ case "$1" in
         if [ -n "$uid" ] && [ -d "/run/user/$uid" ]; then
           export XDG_RUNTIME_DIR="/run/user/$uid"
           runuser -u "$SUDO_USER" -- systemctl --user daemon-reload >/dev/null 2>&1 || true
-          echo "whistle-ptt: enable with: systemctl --user enable --now whistle-ptt.service"
+          # Import labwc/session display vars into systemd --user so the unit sees them.
+          runuser -u "$SUDO_USER" -- systemctl --user import-environment \
+            WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR >/dev/null 2>&1 || true
+          echo "whistle-ptt: if overlay/paste need display, ensure:"
+          echo "  systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR"
+          echo "then: systemctl --user enable --now whistle-ptt.service"
         fi
       else
         systemctl --user daemon-reload >/dev/null 2>&1 || true

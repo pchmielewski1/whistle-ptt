@@ -23,14 +23,18 @@ cd whistle-ptt
 # → packaging/whistle-ptt_0.1.0_arm64.deb
 ```
 
-On the device:
+On the device (inside the labwc graphical user session):
 
 ```bash
 sudo dpkg -i whistle-ptt_0.1.0_arm64.deb
 systemctl --user daemon-reload
+# Import display vars so the unit can reach Wayland/XWayland (PassEnvironment alone is not enough).
+systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR
 systemctl --user enable --now whistle-ptt.service
 systemctl --user status whistle-ptt
 ```
+
+The unit is `WantedBy=graphical-session.target` and starts after the graphical session. If the overlay cannot connect, re-run `import-environment` from a terminal inside labwc, then `systemctl --user restart whistle-ptt`.
 
 Paths installed by the package:
 

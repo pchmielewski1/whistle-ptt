@@ -13,8 +13,9 @@ RestartSec=2
 # Model + share tree shipped by the .deb
 Environment=WPTT_MODEL=/usr/share/whistle-ptt/models/whistle.cact
 Environment=WPTT_SHARE=/usr/share/whistle-ptt
-# Inherit WAYLAND_DISPLAY / DISPLAY from the user session
+# Session display vars must be in the systemd --user manager env first
+# (labwc: systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR).
 PassEnvironment=WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target

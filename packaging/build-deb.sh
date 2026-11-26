@@ -28,9 +28,8 @@ cmake -S "${ROOT}" -B "${ROOT}/build" \
   -DWPTT_BUILD_TESTS=ON \
   -DWPTT_ENABLE_TRACK_B=ON
 cmake --build "${ROOT}/build" -j"$(nproc)"
-# Track B unit tests must pass; other tracks may still be mid-flight.
-ctest --test-dir "${ROOT}/build" -R "overlay|paste" --output-on-failure
-ctest --test-dir "${ROOT}/build" --output-on-failure || true
+# Packaging fails if any ctest fails (no masked exits).
+ctest --test-dir "${ROOT}/build" --output-on-failure
 
 BIN="${ROOT}/build/whistle-ptt"
 if [[ ! -x "${BIN}" ]]; then

@@ -1,15 +1,32 @@
 /*
- * Truncation helper for 320×170 cloud: 2 lines × 36 columns.
+ * Truncation helper for 320×170 cloud: 2 lines × 36 columns (UTF-8 code points).
  */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
-/* Declared in overlay_wayland.c (truncation helper). */
 size_t wptt_overlay_trunc_utf8(char *dst, size_t dst_cap, const char *src);
 
 #define WPTT_OVERLAY_MAX_LINES 2
 #define WPTT_OVERLAY_MAX_COLS  36
+#define WPTT_OVERLAY_TEXT_BYTES \
+    (WPTT_OVERLAY_MAX_LINES * WPTT_OVERLAY_MAX_COLS * 4 + \
+     (WPTT_OVERLAY_MAX_LINES - 1) + 1)
+
+static int utf8_cp_len(const unsigned char *s)
+{
+    unsigned char c = *s;
+    if ((c & 0x80) == 0)
+        return 1;
+    if ((c & 0xE0) == 0xC0 && (s[1] & 0xC0) == 0x80)
+        return 2;
+    if ((c & 0xF0) == 0xE0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80)
+        return 3;
+    if ((c & 0xF8) == 0xF0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80 &&
+        (s[3] & 0xC0) == 0x80)
+        return 4;
+    return 1;
+}
 
 static int count_lines(const char *s)
 {
@@ -23,17 +40,23 @@ static int count_lines(const char *s)
     return lines;
 }
 
+/* Columns = UTF-8 code points per line (matches trunc helper). */
 static int max_line_cols(const char *s)
 {
     int max = 0, col = 0;
+    const unsigned char *p;
+
     if (!s)
         return 0;
-    for (; *s; s++) {
-        if (*s == '\n') {
+    p = (const unsigned char *)s;
+    while (*p) {
+        if (*p == '\n') {
             if (col > max)
                 max = col;
             col = 0;
+            p++;
         } else {
+            p += utf8_cp_len(p);
             col++;
         }
     }
@@ -52,7 +75,7 @@ static void expect(int cond, const char *msg)
 
 static void test_overlay_text_trunc_fits_screen(void)
 {
-    char buf[256];
+    char buf[WPTT_OVERLAY_TEXT_BYTES];
     char long_text[200];
     size_t n;
     int i;
@@ -69,7 +92,7 @@ static void test_overlay_text_trunc_fits_screen(void)
     expect(max_line_cols(buf) <= WPTT_OVERLAY_MAX_COLS, "each line <= 36 cols");
     expect((int)strlen(buf) <= WPTT_OVERLAY_MAX_LINES * WPTT_OVERLAY_MAX_COLS +
                                     (WPTT_OVERLAY_MAX_LINES - 1),
-           "fits 2x36 plus newlines");
+           "ASCII fits 2x36 plus newlines");
 
     n = wptt_overlay_trunc_utf8(buf, sizeof(buf), "hi");
     expect(n == 2, "short text unchanged length");
@@ -83,9 +106,55 @@ static void test_overlay_text_trunc_fits_screen(void)
     expect(n == 0, "NULL → empty");
 }
 
+/* Multi-byte UTF-8: Polish "ł" (U+0142, C5 82) must count as one column. */
+static void test_overlay_text_trunc_multibyte(void)
+{
+    char buf[WPTT_OVERLAY_TEXT_BYTES];
+    char long_mb[WPTT_OVERLAY_MAX_COLS * 4 * 3 + 8];
+    size_t n;
+    int i;
+    char *p;
+
+    /* 80 × "ł" → must wrap/truncate to 2×36 code points, not explode the buffer. */
+    p = long_mb;
+    for (i = 0; i < 80; i++) {
+        *p++ = (char)0xC5;
+        *p++ = (char)0x82;
+    }
+    *p = '\0';
+
+    n = wptt_overlay_trunc_utf8(buf, sizeof(buf), long_mb);
+    expect(n > 0, "multibyte trunc non-zero");
+    expect(n + 1 <= sizeof(buf), "multibyte fits WPTT_OVERLAY_TEXT_BYTES");
+    expect(count_lines(buf) <= WPTT_OVERLAY_MAX_LINES, "multibyte ≤ 2 lines");
+    expect(max_line_cols(buf) <= WPTT_OVERLAY_MAX_COLS,
+           "multibyte each line ≤ 36 code points");
+    /* 2 lines × 36 × 2 bytes/ł + 1 newline */
+    expect(n == (size_t)(WPTT_OVERLAY_MAX_LINES * WPTT_OVERLAY_MAX_COLS * 2 +
+                         (WPTT_OVERLAY_MAX_LINES - 1)),
+           "80 ł → exactly 2×36 code points as 2-byte UTF-8 + newline");
+
+    /* 3-byte CJK ideograph 字 U+5B57 (E5 AD 97) */
+    {
+        char cjk[WPTT_OVERLAY_MAX_COLS * 3 * 3 + 4];
+        p = cjk;
+        for (i = 0; i < 50; i++) {
+            *p++ = (char)0xE5;
+            *p++ = (char)0xAD;
+            *p++ = (char)0x97;
+        }
+        *p = '\0';
+        n = wptt_overlay_trunc_utf8(buf, sizeof(buf), cjk);
+        expect(count_lines(buf) <= WPTT_OVERLAY_MAX_LINES, "cjk ≤ 2 lines");
+        expect(max_line_cols(buf) <= WPTT_OVERLAY_MAX_COLS, "cjk ≤ 36 cols");
+        expect(n + 1 <= WPTT_OVERLAY_TEXT_BYTES, "cjk fits byte budget");
+    }
+}
+
 int main(void)
 {
     test_overlay_text_trunc_fits_screen();
+    test_overlay_text_trunc_multibyte();
     printf("ok\n");
     return 0;
 }
