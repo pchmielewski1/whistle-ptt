@@ -20,6 +20,10 @@
 
 #define WPTT_OVERLAY_MAX_LINES 2
 #define WPTT_OVERLAY_MAX_COLS  36
+/* Max UTF-8 bytes: 4 per column × cols × lines, plus newlines between lines, + NUL. */
+#define WPTT_OVERLAY_TEXT_BYTES \
+    (WPTT_OVERLAY_MAX_LINES * WPTT_OVERLAY_MAX_COLS * 4 + \
+     (WPTT_OVERLAY_MAX_LINES - 1) + 1)
 #define WPTT_CLOUD_W           300
 #define WPTT_CLOUD_H           56
 
@@ -42,7 +46,7 @@ struct wptt_overlay {
     int visible;
     int width;
     int height;
-    char text[WPTT_OVERLAY_MAX_LINES * WPTT_OVERLAY_MAX_COLS + WPTT_OVERLAY_MAX_LINES];
+    char text[WPTT_OVERLAY_TEXT_BYTES];
 };
 
 /* --- Wayland helpers ----------------------------------------------------- */

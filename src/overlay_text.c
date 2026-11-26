@@ -6,6 +6,10 @@
 
 #define WPTT_OVERLAY_MAX_LINES 2
 #define WPTT_OVERLAY_MAX_COLS  36
+/* Kept in sync with overlay_wayland.c text[] capacity (bytes, not columns). */
+#define WPTT_OVERLAY_TEXT_BYTES \
+    (WPTT_OVERLAY_MAX_LINES * WPTT_OVERLAY_MAX_COLS * 4 + \
+     (WPTT_OVERLAY_MAX_LINES - 1) + 1)
 
 size_t wptt_overlay_trunc_utf8(char *dst, size_t dst_cap, const char *src)
 {
