@@ -1,6 +1,11 @@
 /*
  * Global Ctrl+M PTT via Linux evdev.
  * Chord only: M alone (no Ctrl) does not fire. Tracks left/right Ctrl.
+ *
+ * Consume path: this module only observes /dev/input (no EVIOCGRAB). Grabbing
+ * the board's single keyboard would risk breaking idle M-alone typing.
+ * To keep focused clients from seeing Ctrl+M as CR/Enter, install the labwc
+ * no-op bind in packaging/labwc-ctrl-m-consume.xml (see README).
  */
 #include "whistle_ptt/hotkey.h"
 

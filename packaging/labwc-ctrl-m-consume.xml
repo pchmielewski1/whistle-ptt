@@ -1,0 +1,25 @@
+<!--
+  whistle-ptt: consume Ctrl+M in labwc so focused clients (terminals) do not
+  see the chord as CR/Enter while PTT holds.
+
+  Install (CardputerZero, session user):
+    1. Merge the <keybind> below into ~/.config/labwc/rc.xml under <keyboard>
+       (keep <default/> if you already use it).
+    2. Reload labwc config: labwc --reconfigure
+       (or log out/in of the graphical session).
+
+  Required for Enter-manual E2E: without this bind, passive evdev reads in
+  whistle-ptt still leave Ctrl+M delivered to the focused surface.
+
+  Daemon note: whistle-ptt does NOT EVIOCGRAB the keyboard — grabbing the
+  single CardputerZero keyboard would risk breaking idle M-alone typing.
+  This compositor bind is the supported consume path.
+-->
+<labwc_config>
+  <keyboard>
+    <!-- No-op action: labwc consumes the chord; clients never see Ctrl+M. -->
+    <keybind key="C-m">
+      <action name="None"/>
+    </keybind>
+  </keyboard>
+</labwc_config>
