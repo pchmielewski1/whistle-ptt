@@ -95,6 +95,12 @@ static void drain_hotkey_edges(void)
                     "whistle-ptt: PTT down failed (audio/stt/overlay)\n");
     }
     if (up) {
+        /* Drop any PCM queued before/during stop — never feed after end. */
+        pthread_mutex_lock(&g_mu);
+        g_chunk_ready = 0;
+        g_chunk_n = 0;
+        pthread_mutex_unlock(&g_mu);
+
         log_msg("PTT up");
         if (!g_ptt || wptt_ptt_on_event(g_ptt, WPTT_PTT_UP, NULL) != 0)
             log_msg("PTT up failed");
@@ -120,6 +126,10 @@ static void drain_audio_chunk(void)
     pthread_mutex_unlock(&g_mu);
 
     if (!ready || !g_ptt || !g_stt)
+        return;
+
+    /* Late audio after UP (or idle): discard; never escalate to FATAL. */
+    if (!wptt_ptt_is_active(g_ptt))
         return;
 
     if (wptt_stt_feed_pcm_f32(g_stt, local, n) != 0) {

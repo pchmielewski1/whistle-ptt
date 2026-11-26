@@ -397,6 +397,59 @@ static int test_ptt_second_session_appends(void)
     return 0;
 }
 
+/*
+ * Regression for main.c: after UP, is_active==0 so leftover PCM must not be
+ * fed (would fail STT and spuriously WPTT_FATAL). main clears the queue on UP
+ * and skips feed when !wptt_ptt_is_active.
+ */
+static int test_ptt_is_active_tracks_hold(void)
+{
+    wptt_paste *paste = NULL;
+    wptt_overlay *ov = NULL;
+    wptt_audio *audio = NULL;
+    wptt_stt *stt = NULL;
+    wptt_ptt *ptt = NULL;
+    wptt_ptt_deps deps;
+
+    if (wptt_paste_create(&paste) != 0 || wptt_overlay_create(&ov) != 0 ||
+        wptt_audio_open(&audio, NULL, NULL) != 0 || wptt_stt_create(&stt) != 0)
+        return 1;
+
+    stt->final_text = strdup("");
+
+    memset(&deps, 0, sizeof(deps));
+    deps.paste = paste;
+    deps.overlay = ov;
+    deps.audio = audio;
+    deps.stt = stt;
+
+    if (wptt_ptt_create(&ptt, &deps) != 0)
+        return 1;
+
+    if (wptt_ptt_is_active(ptt) != 0 || wptt_ptt_is_active(NULL) != 0) {
+        fprintf(stderr, "FAIL test_ptt_is_active_tracks_hold: idle should be 0\n");
+        return 1;
+    }
+    if (wptt_ptt_on_event(ptt, WPTT_PTT_DOWN, NULL) != 0 ||
+        wptt_ptt_is_active(ptt) != 1) {
+        fprintf(stderr, "FAIL test_ptt_is_active_tracks_hold: after DOWN\n");
+        return 1;
+    }
+    if (wptt_ptt_on_event(ptt, WPTT_PTT_UP, NULL) != 0 ||
+        wptt_ptt_is_active(ptt) != 0) {
+        fprintf(stderr, "FAIL test_ptt_is_active_tracks_hold: after UP\n");
+        return 1;
+    }
+
+    printf("PASS test_ptt_is_active_tracks_hold\n");
+    wptt_ptt_destroy(ptt);
+    wptt_stt_destroy(stt);
+    wptt_audio_close(audio);
+    wptt_overlay_destroy(ov);
+    wptt_paste_destroy(paste);
+    return 0;
+}
+
 int main(void)
 {
     if (test_ptt_idle_ignores_empty_final() != 0)
@@ -404,6 +457,8 @@ int main(void)
     if (test_ptt_release_pastes_nonempty() != 0)
         return 1;
     if (test_ptt_second_session_appends() != 0)
+        return 1;
+    if (test_ptt_is_active_tracks_hold() != 0)
         return 1;
     return 0;
 }
