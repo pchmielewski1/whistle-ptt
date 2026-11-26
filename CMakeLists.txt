@@ -77,8 +77,11 @@ if(WPTT_BUILD_TESTS)
 
   add_executable(test_stt_silence tests/test_stt_silence.c)
   target_link_libraries(test_stt_silence PRIVATE whistle_ptt_core)
+  set(WPTT_TREE_CACT
+      "${CMAKE_SOURCE_DIR}/third_party/cactus/models/whistle.cact")
   target_compile_definitions(test_stt_silence PRIVATE
     "WHISTLE_SILENCE_WAV=\"${WHISTLE_SILENCE_WAV}\""
+    "WPTT_TEST_MODEL=\"${WPTT_TREE_CACT}\""
   )
   add_test(NAME test_stt_silence COMMAND test_stt_silence)
 

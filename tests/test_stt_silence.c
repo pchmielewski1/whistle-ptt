@@ -9,6 +9,11 @@
     "third_party/cactus/models/silence_1s.wav"
 #endif
 
+/* Always load tree weights — ignore any packaged WHISTLE_CACT bake-in. */
+#ifndef WPTT_TEST_MODEL
+#define WPTT_TEST_MODEL "third_party/cactus/models/whistle.cact"
+#endif
+
 /* Minimal PCM16 LE mono WAV → float32 loader (Whistle silence fixture). */
 static int load_wav_f32(const char *path, float **out_pcm, size_t *out_n)
 {
@@ -70,6 +75,12 @@ static int test_stt_silence_yields_empty(void)
     if (load_wav_f32(WHISTLE_SILENCE_WAV, &pcm, &n) != 0) {
         fprintf(stderr, "FAIL test_stt_silence_yields_empty: cannot load %s\n",
                 WHISTLE_SILENCE_WAV);
+        return 1;
+    }
+
+    if (setenv("WPTT_MODEL", WPTT_TEST_MODEL, 1) != 0) {
+        fprintf(stderr, "FAIL test_stt_silence_yields_empty: setenv WPTT_MODEL\n");
+        free(pcm);
         return 1;
     }
 
