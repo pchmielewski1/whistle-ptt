@@ -315,6 +315,21 @@ static int test_ptt_release_pastes_nonempty(void)
         return 1;
     }
 
+    /* FINAL after UP must not double-append (paste is UP-only). */
+    {
+        wptt_text_view view;
+        view.text = "hello world";
+        view.is_pending = 0;
+        if (wptt_ptt_on_event(ptt, WPTT_FINAL_TEXT, &view) != 0 ||
+            paste->call_count != 1) {
+            fprintf(stderr,
+                    "FAIL test_ptt_release_pastes_nonempty: FINAL double-paste "
+                    "calls=%d\n",
+                    paste->call_count);
+            return 1;
+        }
+    }
+
     printf("PASS test_ptt_release_pastes_nonempty\n");
     wptt_ptt_destroy(ptt);
     wptt_stt_destroy(stt);

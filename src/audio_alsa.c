@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,8 +24,8 @@ struct wptt_audio {
     void *user;
     snd_pcm_t *pcm;
     pthread_t thread;
-    int thread_running;
-    int stop_flag;
+    atomic_int thread_running;
+    atomic_int stop_flag;
     int16_t *s16_buf;
     float *f32_buf;
 };
@@ -112,11 +113,12 @@ static void *capture_thread(void *arg)
 {
     wptt_audio *a = (wptt_audio *)arg;
 
-    while (!a->stop_flag) {
+    while (!atomic_load(&a->stop_flag)) {
         snd_pcm_sframes_t got;
         size_t filled = 0;
 
-        while (filled < (size_t)WPTT_AUDIO_CHUNK_SAMPLES && !a->stop_flag) {
+        while (filled < (size_t)WPTT_AUDIO_CHUNK_SAMPLES &&
+               !atomic_load(&a->stop_flag)) {
             got = snd_pcm_readi(a->pcm, a->s16_buf + filled,
                                 WPTT_AUDIO_CHUNK_SAMPLES - filled);
             if (got == -EPIPE) {
@@ -124,7 +126,7 @@ static void *capture_thread(void *arg)
                 continue;
             }
             if (got < 0) {
-                a->stop_flag = 1;
+                atomic_store(&a->stop_flag, 1);
                 break;
             }
             filled += (size_t)got;
@@ -139,7 +141,7 @@ static void *capture_thread(void *arg)
         }
 
         wptt_audio_s16le_mono_to_f32(a->s16_buf, filled, a->f32_buf);
-        if (a->cb && !a->stop_flag)
+        if (a->cb && !atomic_load(&a->stop_flag))
             a->cb(a->f32_buf, filled, a->user);
     }
     return NULL;
@@ -203,18 +205,18 @@ int wptt_audio_start(wptt_audio *audio)
 
     if (!audio || !audio->cb)
         return -1;
-    if (audio->thread_running)
+    if (atomic_load(&audio->thread_running))
         return 0;
     if (!audio->pcm)
         return -1;
 
-    audio->stop_flag = 0;
+    atomic_store(&audio->stop_flag, 0);
     err = snd_pcm_prepare(audio->pcm);
     if (err < 0)
         return -1;
     if (pthread_create(&audio->thread, NULL, capture_thread, audio) != 0)
         return -1;
-    audio->thread_running = 1;
+    atomic_store(&audio->thread_running, 1);
     return 0;
 }
 
@@ -222,13 +224,13 @@ int wptt_audio_stop(wptt_audio *audio)
 {
     if (!audio)
         return -1;
-    if (!audio->thread_running)
+    if (!atomic_load(&audio->thread_running))
         return 0;
-    audio->stop_flag = 1;
+    atomic_store(&audio->stop_flag, 1);
     if (audio->pcm)
         snd_pcm_drop(audio->pcm);
     pthread_join(audio->thread, NULL);
-    audio->thread_running = 0;
+    atomic_store(&audio->thread_running, 0);
     if (audio->pcm)
         snd_pcm_prepare(audio->pcm);
     return 0;
