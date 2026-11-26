@@ -13,14 +13,36 @@ ctest --test-dir whistle-ptt/build --output-on-failure
 Pinned Cactus artifacts: `third_party/cactus/PINNED.md`.
 Optional build-host headers/libs: extract into `third_party/sysroot/` (gitignored) and CMake picks them up automatically.
 
-## Install (CardputerZero)
+## Install / upgrade (CardputerZero via `.deb`)
+
+On Spark (build host), produce the package:
 
 ```bash
-sudo dpkg -i whistle-ptt_*_arm64.deb
-systemctl --user enable --now whistle-ptt.service
+cd whistle-ptt
+./packaging/build-deb.sh
+# → packaging/whistle-ptt_0.1.0_arm64.deb
 ```
 
-Upgrade replaces the binary/unit; uninstall removes them without touching ZClaw.
+On the device:
+
+```bash
+sudo dpkg -i whistle-ptt_0.1.0_arm64.deb
+systemctl --user daemon-reload
+systemctl --user enable --now whistle-ptt.service
+systemctl --user status whistle-ptt
+```
+
+Paths installed by the package:
+
+| Path | Content |
+|------|---------|
+| `/usr/bin/whistle-ptt` | Daemon binary |
+| `/usr/share/whistle-ptt/models/whistle.cact` | Whistle weights |
+| `/usr/lib/systemd/user/whistle-ptt.service` | systemd `--user` unit |
+
+Upgrade: install a newer `.deb` with `dpkg -i` (replaces binary/unit/weights).  
+Uninstall: `sudo dpkg -r whistle-ptt` — removes unit and binaries without touching ZClaw.  
+Smoke checklist: `packaging/SMOKE.md`.
 
 ## UX
 
