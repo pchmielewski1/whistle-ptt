@@ -1,25 +1,30 @@
 #!/bin/sh
 set -e
 
+# Reload + reenable as the installing user so WantedBy= symlinks migrate
+# (e.g. default.target.wants → graphical-session.target.wants).
+# Do NOT run import-environment here: under sudo the session display vars
+# are often unset and would clear the user's systemd --user environment.
+wptt_user_systemctl() {
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    uid=$(id -u "$SUDO_USER" 2>/dev/null || true)
+    if [ -n "$uid" ] && [ -d "/run/user/$uid" ]; then
+      export XDG_RUNTIME_DIR="/run/user/$uid"
+      runuser -u "$SUDO_USER" -- systemctl --user "$@"
+      return $?
+    fi
+  fi
+  systemctl --user "$@"
+}
+
 case "$1" in
   configure)
     if command -v systemctl >/dev/null 2>&1; then
-      # Reload user units for the installing interactive user when possible.
-      if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
-        uid=$(id -u "$SUDO_USER" 2>/dev/null || true)
-        if [ -n "$uid" ] && [ -d "/run/user/$uid" ]; then
-          export XDG_RUNTIME_DIR="/run/user/$uid"
-          runuser -u "$SUDO_USER" -- systemctl --user daemon-reload >/dev/null 2>&1 || true
-          # Import labwc/session display vars into systemd --user so the unit sees them.
-          runuser -u "$SUDO_USER" -- systemctl --user import-environment \
-            WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR >/dev/null 2>&1 || true
-          echo "whistle-ptt: if overlay/paste need display, ensure:"
-          echo "  systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR"
-          echo "then: systemctl --user enable --now whistle-ptt.service"
-        fi
-      else
-        systemctl --user daemon-reload >/dev/null 2>&1 || true
-      fi
+      wptt_user_systemctl daemon-reload >/dev/null 2>&1 || true
+      wptt_user_systemctl reenable whistle-ptt.service >/dev/null 2>&1 || true
+      echo "whistle-ptt: from a labwc session terminal, import display env then start:"
+      echo "  systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR"
+      echo "  systemctl --user enable --now whistle-ptt.service"
     fi
     ;;
 esac
