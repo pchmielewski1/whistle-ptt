@@ -99,8 +99,23 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/src/paste_xtest.c")
       "${CMAKE_SOURCE_DIR}/include"
     )
     target_include_directories(whistle_ptt_paste PRIVATE ${WPTT_XTST_INCLUDE_DIRS})
-    target_link_directories(whistle_ptt_paste BEFORE PUBLIC /usr/lib/aarch64-linux-gnu)
-    target_link_libraries(whistle_ptt_paste PUBLIC ${WPTT_XTST_LIBRARIES})
+    # Force system shared libs — sysroot ships static libX11.a / libXtst.a.
+    find_library(WPTT_LIB_XTST Xtst PATHS /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
+    find_library(WPTT_LIB_X11 X11 PATHS /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
+    find_library(WPTT_LIB_XEXT Xext PATHS /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
+    find_library(WPTT_LIB_XCB xcb PATHS /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
+    if(NOT WPTT_LIB_XTST)
+      find_library(WPTT_LIB_XTST Xtst)
+    endif()
+    if(NOT WPTT_LIB_X11)
+      find_library(WPTT_LIB_X11 X11)
+    endif()
+    target_link_libraries(whistle_ptt_paste PUBLIC
+      ${WPTT_LIB_XTST}
+      ${WPTT_LIB_X11}
+      ${WPTT_LIB_XEXT}
+      ${WPTT_LIB_XCB}
+    )
     target_compile_options(whistle_ptt_paste PRIVATE ${WPTT_XTST_CFLAGS_OTHER})
     set(WPTT_HAVE_PASTE 1)
   else()
