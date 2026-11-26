@@ -27,14 +27,13 @@ On the device (inside the labwc graphical user session):
 
 ```bash
 sudo dpkg -i whistle-ptt_0.1.0_arm64.deb
-systemctl --user daemon-reload
-# Import display vars so the unit can reach Wayland/XWayland (PassEnvironment alone is not enough).
+# postinst daemon-reload + reenable migrates WantedBy= symlinks; still import display from *your* session:
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR
 systemctl --user enable --now whistle-ptt.service
 systemctl --user status whistle-ptt
 ```
 
-The unit is `WantedBy=graphical-session.target` and starts after the graphical session. If the overlay cannot connect, re-run `import-environment` from a terminal inside labwc, then `systemctl --user restart whistle-ptt`.
+The unit is `WantedBy=graphical-session.target`. On upgrade, postinst runs `systemctl --user reenable whistle-ptt.service` so enable symlinks move off `default.target.wants`. Do **not** run `import-environment` via sudo/dpkg — only from a terminal inside labwc (otherwise display vars can be cleared). If the overlay cannot connect, re-import from the session, then `systemctl --user restart whistle-ptt`.
 
 Paths installed by the package:
 
