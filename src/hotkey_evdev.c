@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,8 +27,8 @@ struct wptt_hotkey {
     int ctrl_down;
     int m_down;
     int chord_active;
-    int running;
-    int stop_flag;
+    atomic_int running;
+    atomic_int stop_flag;
     pthread_t thread;
     int use_thread;
 };
@@ -151,7 +152,7 @@ int wptt_hotkey_poll(wptt_hotkey *hk)
 static void *hotkey_thread(void *arg)
 {
     wptt_hotkey *hk = (wptt_hotkey *)arg;
-    while (!hk->stop_flag) {
+    while (!atomic_load(&hk->stop_flag)) {
         (void)wptt_hotkey_poll(hk);
         usleep(5000);
     }
@@ -194,15 +195,15 @@ int wptt_hotkey_start(wptt_hotkey *hk)
 {
     if (!hk || !hk->cb)
         return -1;
-    if (hk->running)
+    if (atomic_load(&hk->running))
         return 0;
-    hk->stop_flag = 0;
+    atomic_store(&hk->stop_flag, 0);
     hk->use_thread = 1;
     if (pthread_create(&hk->thread, NULL, hotkey_thread, hk) != 0) {
         hk->use_thread = 0;
         return -1;
     }
-    hk->running = 1;
+    atomic_store(&hk->running, 1);
     return 0;
 }
 
@@ -210,12 +211,12 @@ int wptt_hotkey_stop(wptt_hotkey *hk)
 {
     if (!hk)
         return -1;
-    if (!hk->running)
+    if (!atomic_load(&hk->running))
         return 0;
-    hk->stop_flag = 1;
+    atomic_store(&hk->stop_flag, 1);
     if (hk->use_thread)
         pthread_join(hk->thread, NULL);
-    hk->running = 0;
+    atomic_store(&hk->running, 0);
     hk->use_thread = 0;
     if (hk->chord_active) {
         hk->chord_active = 0;

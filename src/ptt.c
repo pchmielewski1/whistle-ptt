@@ -1,5 +1,6 @@
 /*
  * PTT state machine: Ctrl+M hold → capture+STT+overlay; release → paste if text.
+ * Paste happens only on PTT_UP (FINAL_TEXT never appends — avoids double-paste).
  */
 #include "whistle_ptt/ptt.h"
 
@@ -45,23 +46,59 @@ static int paste_if_nonempty(wptt_paste *paste, const char *text)
     return wptt_paste_append(paste, text);
 }
 
+/* Best-effort undo after a partial PTT_DOWN so capture is never left running. */
+static void rollback_down(wptt_ptt *ptt, int audio_started, int stt_started,
+                          int overlay_shown)
+{
+    char *discard = NULL;
+
+    if (audio_started && ptt->deps.audio)
+        (void)wptt_audio_stop(ptt->deps.audio);
+    if (stt_started && ptt->deps.stt)
+        (void)wptt_stt_end_utterance(ptt->deps.stt, &discard);
+    free(discard);
+    if (overlay_shown && ptt->deps.overlay)
+        (void)wptt_overlay_hide(ptt->deps.overlay);
+    ptt->state = WPTT_PTT_STATE_IDLE;
+}
+
 int wptt_ptt_on_event(wptt_ptt *ptt, wptt_event ev, const wptt_text_view *view)
 {
     if (!ptt)
         return -1;
 
     switch (ev) {
-    case WPTT_PTT_DOWN:
+    case WPTT_PTT_DOWN: {
+        int audio_started = 0;
+        int stt_started = 0;
+        int overlay_shown = 0;
+
         if (ptt->state == WPTT_PTT_STATE_ACTIVE)
             return 0;
-        if (ptt->deps.audio && wptt_audio_start(ptt->deps.audio) != 0)
-            return -1;
-        if (ptt->deps.stt && wptt_stt_start_utterance(ptt->deps.stt) != 0)
-            return -1;
-        if (ptt->deps.overlay && wptt_overlay_show(ptt->deps.overlay) != 0)
-            return -1;
+
+        if (ptt->deps.audio) {
+            if (wptt_audio_start(ptt->deps.audio) != 0)
+                return -1;
+            audio_started = 1;
+        }
+        if (ptt->deps.stt) {
+            if (wptt_stt_start_utterance(ptt->deps.stt) != 0) {
+                rollback_down(ptt, audio_started, 0, 0);
+                return -1;
+            }
+            stt_started = 1;
+        }
+        if (ptt->deps.overlay) {
+            if (wptt_overlay_show(ptt->deps.overlay) != 0) {
+                rollback_down(ptt, audio_started, stt_started, 0);
+                return -1;
+            }
+            overlay_shown = 1;
+        }
+        (void)overlay_shown;
         ptt->state = WPTT_PTT_STATE_ACTIVE;
         return 0;
+    }
 
     case WPTT_PARTIAL_TEXT:
         if (ptt->state != WPTT_PTT_STATE_ACTIVE)
@@ -96,10 +133,15 @@ int wptt_ptt_on_event(wptt_ptt *ptt, wptt_event ev, const wptt_text_view *view)
         return rc;
     }
 
-    case WPTT_FINAL_TEXT: {
-        const char *t = (view && view->text) ? view->text : NULL;
-        return paste_if_nonempty(ptt->deps.paste, t);
-    }
+    case WPTT_FINAL_TEXT:
+        /*
+         * Paste is UP-only. FINAL may refresh overlay while active; never
+         * appends (prevents Task 7 double-paste if both UP and FINAL fire).
+         */
+        if (ptt->state == WPTT_PTT_STATE_ACTIVE && ptt->deps.overlay && view &&
+            view->text)
+            (void)wptt_overlay_set_text(ptt->deps.overlay, view->text);
+        return 0;
 
     case WPTT_FATAL:
         if (ptt->state == WPTT_PTT_STATE_ACTIVE) {
