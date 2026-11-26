@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+  configure)
+    if command -v systemctl >/dev/null 2>&1; then
+      # Reload user units for the installing interactive user when possible.
+      if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+        uid=$(id -u "$SUDO_USER" 2>/dev/null || true)
+        if [ -n "$uid" ] && [ -d "/run/user/$uid" ]; then
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          runuser -u "$SUDO_USER" -- systemctl --user daemon-reload >/dev/null 2>&1 || true
+          echo "whistle-ptt: enable with: systemctl --user enable --now whistle-ptt.service"
+        fi
+      else
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+      fi
+    fi
+    ;;
+esac
+
+exit 0

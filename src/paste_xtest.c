@@ -8,7 +8,6 @@
 #include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
 
-#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

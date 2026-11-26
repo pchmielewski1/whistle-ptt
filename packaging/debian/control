@@ -1,0 +1,11 @@
+Package: whistle-ptt
+Version: 0.1.0
+Section: sound
+Priority: optional
+Architecture: arm64
+Maintainer: CardputerZero <noreply@localhost>
+Depends: libc6, libwayland-client0, libcairo2, libpangocairo-1.0-0, libx11-6, libxtst6
+Description: Push-to-talk speech-to-text daemon (Cactus Whistle)
+ Always-on native daemon for CardputerZero: Ctrl+M hold shows a live
+ transcript cloud; release append-pastes into the focused client without
+ sending Enter. Coexists with ZClaw.
