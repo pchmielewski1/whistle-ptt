@@ -15,8 +15,8 @@ Version under test: `0.1.0` (`whistle-ptt_0.1.0_arm64.deb`).
 3. From a shell **inside the labwc session** (not via sudo):
    - `systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR`
    - `systemctl --user enable --now whistle-ptt.service`
-4. After upgrade: confirm enable symlink is under `graphical-session.target.wants` (postinst `reenable`), or run:
-   `systemctl --user reenable whistle-ptt.service`
+4. After upgrade: confirm enable symlink is under `graphical-session.target.wants` (postinst `reenable`), and the unit is running again (postinst `try-restart` / `start` when enabled). Or run:
+   `systemctl --user reenable whistle-ptt.service && systemctl --user start whistle-ptt.service`
 5. `systemctl --user status whistle-ptt` → active (or activating without crash loop)
 6. Confirm `systemctl --user show-environment` lists `WAYLAND_DISPLAY` / `DISPLAY`
 7. Confirm ZClaw still active (`systemctl --user status` / process list)
@@ -29,4 +29,5 @@ Version under test: `0.1.0` (`whistle-ptt_0.1.0_arm64.deb`).
 - Binary: `/usr/bin/whistle-ptt`
 - Unit: `/usr/lib/systemd/user/whistle-ptt.service` (`WantedBy=graphical-session.target`)
 - Display env: unit uses `PassEnvironment=`; **user graphical session** must `import-environment` (never from postinst/sudo — that can unset vars).
-- Upgrade: postinst `daemon-reload` + `reenable` migrates wants links after `WantedBy=` changes.
+- Upgrade: postinst `daemon-reload` + `reenable` migrates wants links after `WantedBy=` changes, then `try-restart` and `start` if enabled (prerm `disable --now` had stopped the unit).
+- Ctrl+M consume: merge `packaging/labwc-ctrl-m-consume.xml` into `~/.config/labwc/rc.xml` and `labwc --reconfigure` (daemon does not EVIOCGRAB).

@@ -33,7 +33,16 @@ systemctl --user enable --now whistle-ptt.service
 systemctl --user status whistle-ptt
 ```
 
-The unit is `WantedBy=graphical-session.target`. On upgrade, postinst runs `systemctl --user reenable whistle-ptt.service` so enable symlinks move off `default.target.wants`. Do **not** run `import-environment` via sudo/dpkg — only from a terminal inside labwc (otherwise display vars can be cleared). If the overlay cannot connect, re-import from the session, then `systemctl --user restart whistle-ptt`.
+The unit is `WantedBy=graphical-session.target`. On upgrade, postinst runs `systemctl --user reenable whistle-ptt.service` so enable symlinks move off `default.target.wants`, then `try-restart` / `start` so a live session does not stay stopped after `prerm` `disable --now`. Do **not** run `import-environment` via sudo/dpkg — only from a terminal inside labwc (otherwise display vars can be cleared). If the overlay cannot connect, re-import from the session, then `systemctl --user restart whistle-ptt`.
+
+### Consume Ctrl+M (required for Enter-manual E2E)
+
+The daemon observes the keyboard via evdev and does **not** `EVIOCGRAB` (grabbing CardputerZero’s single keyboard would risk breaking idle M-alone typing). Without a compositor bind, focused terminals may still treat Ctrl+M as CR/Enter during PTT hold.
+
+Install the labwc no-op bind from [`packaging/labwc-ctrl-m-consume.xml`](packaging/labwc-ctrl-m-consume.xml):
+
+1. Merge the `<keybind key="C-m">` / `<action name="None"/>` snippet into `~/.config/labwc/rc.xml` under `<keyboard>` (keep `<default/>` if present).
+2. Reload: `labwc --reconfigure` (or re-enter the graphical session).
 
 Paths installed by the package:
 
@@ -54,7 +63,7 @@ Smoke checklist: `packaging/SMOKE.md`.
 | Hold Ctrl+M | Mic + live transcript cloud |
 | Release | Hide cloud; append paste if non-empty |
 | Silence | No paste |
-| Enter | Always manual |
+| Enter | Always manual (requires labwc Ctrl+M consume bind; see above) |
 
 ## E2E (CardputerZero)
 
@@ -66,9 +75,11 @@ Quick path after `dpkg -i` (inside the labwc session):
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR
 systemctl --user enable --now whistle-ptt.service
 systemctl --user status whistle-ptt
-# Hold Ctrl+M → speak → release; confirm cloud + append paste; Enter stays manual.
+# Hold Ctrl+M → speak → release; confirm cloud + append paste; Enter stays manual
+# (labwc C-m consume bind installed — see packaging/labwc-ctrl-m-consume.xml).
 journalctl --user -u whistle-ptt -f
 ```
+
 
 Model path: unit sets `WPTT_MODEL=/usr/share/whistle-ptt/models/whistle.cact` (override with env if needed).
 

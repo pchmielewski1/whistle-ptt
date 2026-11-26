@@ -12,6 +12,11 @@ BASE (pre-Task-7): `1f069d5`
 - **Physical Ctrl+M cannot be fully automated over SSH.** Synthetic holds were
   injected by writing `EV_KEY` events to `/dev/input/event3` (`tca8418c`).
   Live cloud pixels and caret paste still need a human at the panel.
+- **Enter-manual E2E requires the labwc Ctrl+M consume bind.** Merge
+  `packaging/labwc-ctrl-m-consume.xml` (`C-m` → `None`) into
+  `~/.config/labwc/rc.xml`, then `labwc --reconfigure`. The daemon only
+  observes evdev (no `EVIOCGRAB`); without this bind, focused terminals may
+  still see Ctrl+M as CR/Enter while PTT holds.
 
 ## Checklist
 
@@ -22,7 +27,7 @@ BASE (pre-Task-7): `1f069d5`
 | 3 | Release → cloud gone; text appended | **PARTIAL** — synthetic `PTT up` OK (hide path runs). Caret paste needs focused client + spoken audio; not visually confirmed over SSH |
 | 4 | Silence → no paste | **PASS (best-effort)** — silent synthetic hold/up with no `PTT up failed`; paste path no-ops on empty (unit-tested) |
 | 5 | Second hold appends | **PASS (path)** — second synthetic hold logged `PTT down` / `PTT up` cleanly |
-| 6 | Enter still manual | **PASS (by design)** — paste never plans Return; covered by `test_paste_empty_noop` |
+| 6 | Enter still manual | **PASS (by design + session config)** — paste never plans Return (`test_paste_empty_noop`); physical hold needs labwc `C-m` consume bind (`packaging/labwc-ctrl-m-consume.xml`) so the chord itself is not delivered as CR |
 | 7 | Daemon RSS beside ZClaw | **PASS** — see below |
 
 ## Automated verification (SSH)
@@ -55,10 +60,18 @@ Runtime deps: `libc++1` + `libc++abi1` (declared in package `Depends`).
 On-device keyboard: hold **Ctrl+M**, speak, release. Confirm live cloud text,
 append at caret, silence no-op, second hold appends, Enter not auto-sent.
 
+Before Enter-manual checks: install
+[`packaging/labwc-ctrl-m-consume.xml`](../packaging/labwc-ctrl-m-consume.xml)
+into `~/.config/labwc/rc.xml` and reconfigure labwc. With a focused terminal,
+Ctrl+M must not insert CR / submit while PTT is held; M alone when idle must
+still type `m`.
+
 ## Concerns
 
 - Session must `import-environment` with the **live** Wayland socket (`wayland-0`
   on this image). Wrong `WAYLAND_DISPLAY` → overlay connect fails → PTT down fails.
+- Without the labwc `C-m` consume bind, focused clients still receive Ctrl+M
+  (terminals → CR). Daemon will not `EVIOCGRAB` the single keyboard.
 - First boot after install needs `libc++1` (pulled by `Depends` when using apt/dpkg
   with network; bare `dpkg -i` alone does not fetch recommends/depends automatically
   unless satisfied).

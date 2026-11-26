@@ -22,11 +22,18 @@ case "$1" in
     if command -v systemctl >/dev/null 2>&1; then
       wptt_user_systemctl daemon-reload >/dev/null 2>&1 || true
       wptt_user_systemctl reenable whistle-ptt.service >/dev/null 2>&1 || true
+      # Upgrade path: prerm runs disable --now, so the unit is stopped.
+      # try-restart is a no-op when inactive; start if still enabled.
+      wptt_user_systemctl try-restart whistle-ptt.service >/dev/null 2>&1 || true
+      if wptt_user_systemctl is-enabled whistle-ptt.service >/dev/null 2>&1; then
+        wptt_user_systemctl start whistle-ptt.service >/dev/null 2>&1 || true
+      fi
       echo "whistle-ptt: from a labwc session terminal, import display env then start:"
       echo "  systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR"
       echo "  systemctl --user enable --now whistle-ptt.service"
     fi
     ;;
 esac
+
 
 exit 0
