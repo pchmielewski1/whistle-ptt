@@ -23,13 +23,19 @@ fi
 
 export PKG_CONFIG_PATH="${SYSROOT_PC}:${SYSROOT_SHARE_PC}${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 
+INSTALL_CACT="/usr/share/${PKG_NAME}/models/whistle.cact"
+
 echo "==> configure + build"
+# Bake install-path default into the binary; WPTT_MODEL still overrides at runtime.
+# Unit tests that load the model set WPTT_MODEL to the build-tree weights.
 cmake -S "${ROOT}" -B "${ROOT}/build" \
   -DWPTT_BUILD_TESTS=ON \
-  -DWPTT_ENABLE_TRACK_B=ON
+  -DWPTT_ENABLE_TRACK_B=ON \
+  -DWHISTLE_CACT="${INSTALL_CACT}"
 cmake --build "${ROOT}/build" -j"$(nproc)"
 # Packaging fails if any ctest fails (no masked exits).
-ctest --test-dir "${ROOT}/build" --output-on-failure
+WPTT_MODEL="${CACTUS}/models/whistle.cact" \
+  ctest --test-dir "${ROOT}/build" --output-on-failure
 
 BIN="${ROOT}/build/whistle-ptt"
 if [[ ! -x "${BIN}" ]]; then
@@ -68,7 +74,7 @@ install -m 0644 "${ROOT}/packaging/debian/control" "${STAGE}/DEBIAN/control"
   echo "Priority: optional"
   echo "Architecture: ${ARCH}"
   echo "Maintainer: CardputerZero <noreply@localhost>"
-  echo "Depends: libc6, libwayland-client0, libcairo2, libpangocairo-1.0-0, libx11-6, libxtst6"
+  echo "Depends: libc6, libc++1, libc++abi1, libasound2, libwayland-client0, libcairo2, libpangocairo-1.0-0, libx11-6, libxtst6"
   echo "Description: Push-to-talk speech-to-text daemon (Cactus Whistle)"
   echo " Always-on native daemon for CardputerZero: Ctrl+M hold shows a live"
   echo " transcript cloud; release append-pastes into the focused client without"

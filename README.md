@@ -55,3 +55,21 @@ Smoke checklist: `packaging/SMOKE.md`.
 | Release | Hide cloud; append paste if non-empty |
 | Silence | No paste |
 | Enter | Always manual |
+
+## E2E (CardputerZero)
+
+Full checklist and recorded results: [`docs/e2e-cardputerzero.md`](docs/e2e-cardputerzero.md).
+
+Quick path after `dpkg -i` (inside the labwc session):
+
+```bash
+systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR
+systemctl --user enable --now whistle-ptt.service
+systemctl --user status whistle-ptt
+# Hold Ctrl+M → speak → release; confirm cloud + append paste; Enter stays manual.
+journalctl --user -u whistle-ptt -f
+```
+
+Model path: unit sets `WPTT_MODEL=/usr/share/whistle-ptt/models/whistle.cact` (override with env if needed).
+
+Package runtime Depends include `libc++1` / `libc++abi1` (Cactus) and ALSA/Wayland/X11 paste libs. On this labwc image the live socket is typically `WAYLAND_DISPLAY=wayland-0`.

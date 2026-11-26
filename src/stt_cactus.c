@@ -16,12 +16,23 @@
 #endif
 
 #define WPTT_STT_OUT_CAP 8192
+#define WPTT_STT_PARTIAL_CAP 4096
 
 struct wptt_stt {
     int loaded;
     int in_utterance;
     char out_buf[WPTT_STT_OUT_CAP];
+    char partial[WPTT_STT_PARTIAL_CAP];
 };
+
+/* WPTT_MODEL overrides the compile-time WHISTLE_CACT path (packaged installs). */
+static const char *resolve_model_path(void)
+{
+    const char *env = getenv("WPTT_MODEL");
+    if (env && env[0] != '\0')
+        return env;
+    return WHISTLE_CACT;
+}
 
 static unsigned char *read_entire_file(const char *path, unsigned long long *out_n)
 {
@@ -138,8 +149,10 @@ int wptt_stt_create(wptt_stt **out)
     if (!stt)
         return -1;
 
-    cact = read_entire_file(WHISTLE_CACT, &n);
+    cact = read_entire_file(resolve_model_path(), &n);
     if (!cact) {
+        fprintf(stderr, "whistle-ptt: failed to read model at %s\n",
+                resolve_model_path());
         free(stt);
         return -1;
     }
@@ -181,6 +194,7 @@ int wptt_stt_start_utterance(wptt_stt *stt)
         (void)cactus_stream_transcribe_stop(discard, (int)sizeof(discard));
     }
     memset(stt->out_buf, 0, sizeof(stt->out_buf));
+    stt->partial[0] = '\0';
     stt->in_utterance = 1;
     return 0;
 }
@@ -188,6 +202,7 @@ int wptt_stt_start_utterance(wptt_stt *stt)
 int wptt_stt_feed_pcm_f32(wptt_stt *stt, const float *samples, size_t n)
 {
     int rc;
+    char *text;
 
     if (!stt || !stt->loaded || !stt->in_utterance)
         return -1;
@@ -201,7 +216,34 @@ int wptt_stt_feed_pcm_f32(wptt_stt *stt, const float *samples, size_t n)
     memset(stt->out_buf, 0, sizeof(stt->out_buf));
     rc = cactus_stream_transcribe_process(
         samples, (int)n, NULL, NULL, stt->out_buf, WPTT_STT_OUT_CAP);
-    return (rc == 0) ? 0 : -1;
+    /*
+     * Upstream may return non-zero while still writing JSON (observed rc=2
+     * with a valid text field). Treat as success when out_buf looks like JSON.
+     */
+    if (rc != 0 && stt->out_buf[0] != '{') {
+        const char *err = cactus_last_error();
+        fprintf(stderr, "whistle-ptt: stt process rc=%d n=%zu err=%s\n", rc,
+                n, err ? err : "(null)");
+        return -1;
+    }
+
+    /* Keep last partial UTF-8 for the live cloud (daemon polls via getter). */
+    text = extract_json_text_field(stt->out_buf);
+    if (text && text[0] != '\0') {
+        strncpy(stt->partial, text, sizeof(stt->partial) - 1);
+        stt->partial[sizeof(stt->partial) - 1] = '\0';
+    }
+    free(text);
+    return 0;
+}
+
+int wptt_stt_last_partial(const wptt_stt *stt, char *buf, size_t cap)
+{
+    if (!stt || !buf || cap == 0)
+        return -1;
+    strncpy(buf, stt->partial, cap - 1);
+    buf[cap - 1] = '\0';
+    return 0;
 }
 
 int wptt_stt_end_utterance(wptt_stt *stt, char **text_out)
@@ -219,7 +261,8 @@ int wptt_stt_end_utterance(wptt_stt *stt, char **text_out)
     memset(stt->out_buf, 0, sizeof(stt->out_buf));
     rc = cactus_stream_transcribe_stop(stt->out_buf, WPTT_STT_OUT_CAP);
     stt->in_utterance = 0;
-    if (rc != 0)
+    /* Same as process: non-zero rc can still carry a JSON transcript. */
+    if (rc != 0 && stt->out_buf[0] != '{')
         return -1;
 
     text = extract_json_text_field(stt->out_buf);

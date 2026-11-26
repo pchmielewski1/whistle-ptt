@@ -52,12 +52,19 @@ int wptt_audio_format_is_16k_mono_f32(int rate_hz, int channels, int sample_byte
            sample_bytes == (int)sizeof(float);
 }
 
+static int configure_pcm(snd_pcm_t *pcm);
+
+/*
+ * Open + configure. Prefer plughw so ES8389 (S24/S32-only hw) can be
+ * converted to S16_LE @ 16 kHz for the STT path.
+ */
 static int open_capture_device(snd_pcm_t **pcm_out)
 {
     static const char *candidates[] = {
-        "hw:1,0",    /* ES8389-Audio card 1 */
-        "plughw:1,0",
+        "plughw:1,0", /* ES8389-Audio card 1 + format/rate plug */
+        "hw:1,0",
         "default",
+        "plughw:0,0",
         NULL
     };
     const char **name;
@@ -65,10 +72,15 @@ static int open_capture_device(snd_pcm_t **pcm_out)
 
     for (name = candidates; *name; name++) {
         err = snd_pcm_open(pcm_out, *name, SND_PCM_STREAM_CAPTURE, 0);
+        if (err < 0)
+            continue;
+        err = configure_pcm(*pcm_out);
         if (err >= 0)
             return 0;
+        snd_pcm_close(*pcm_out);
+        *pcm_out = NULL;
     }
-    return err;
+    return err < 0 ? err : -ENODEV;
 }
 
 static int configure_pcm(snd_pcm_t *pcm)
@@ -173,12 +185,6 @@ int wptt_audio_open(wptt_audio **out, wptt_audio_chunk_cb cb, void *user)
     if (err < 0) {
         /* Allow unit tests / hosts without ES8389: keep object, pcm=NULL. */
         a->pcm = NULL;
-    } else {
-        err = configure_pcm(a->pcm);
-        if (err < 0) {
-            snd_pcm_close(a->pcm);
-            a->pcm = NULL;
-        }
     }
 
     *out = a;
