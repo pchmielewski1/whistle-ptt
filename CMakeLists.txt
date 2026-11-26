@@ -26,7 +26,8 @@ if(PkgConfig_FOUND)
 endif()
 
 add_library(whistle_ptt_core STATIC
-  src/ptt_stub.c
+  src/ptt.c
+  src/hotkey_evdev.c
   src/stt_cactus.c
   src/audio_alsa.c
 )
@@ -58,8 +59,9 @@ target_link_libraries(whistle-ptt PRIVATE whistle_ptt_core)
 
 if(WPTT_BUILD_TESTS)
   enable_testing()
-  add_executable(test_ptt_state tests/test_ptt_state.c)
-  target_link_libraries(test_ptt_state PRIVATE whistle_ptt_core)
+  # PTT unit tests ship fakes for stt/audio/overlay/paste — link ptt.c only.
+  add_executable(test_ptt_state tests/test_ptt_state.c src/ptt.c)
+  target_include_directories(test_ptt_state PRIVATE "${CMAKE_SOURCE_DIR}/include")
   add_test(NAME test_ptt_state COMMAND test_ptt_state)
 
   add_executable(test_stt_silence tests/test_stt_silence.c)
