@@ -70,14 +70,45 @@ if(WPTT_SCANNER AND EXISTS "${WPTT_XDG_SHELL_XML}" AND EXISTS "${WPTT_LAYER_SHEL
     ${WPTT_CAIRO_INCLUDE_DIRS}
     ${WPTT_PANGO_INCLUDE_DIRS}
   )
-  # Prefer system shared libs over sysroot static archives (.a).
-  target_link_directories(whistle_ptt_overlay BEFORE PUBLIC /usr/lib/aarch64-linux-gnu)
+  # Absolute shared libs only — avoid sysroot .a and build-host RUNPATH.
+  set(_WPTT_LIBDIR /usr/lib/aarch64-linux-gnu)
+  set(_WPTT_SYSROOT_LIB
+      "${CMAKE_SOURCE_DIR}/third_party/sysroot/usr/lib/aarch64-linux-gnu")
+  find_library(WPTT_LIB_WAYLAND NAMES libwayland-client.so wayland-client
+    PATHS "${_WPTT_SYSROOT_LIB}" "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  find_library(WPTT_LIB_CAIRO NAMES libcairo.so cairo
+    PATHS "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  find_library(WPTT_LIB_PANGOCAIRO NAMES libpangocairo-1.0.so pangocairo-1.0
+    PATHS "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  find_library(WPTT_LIB_PANGO NAMES libpango-1.0.so pango-1.0
+    PATHS "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  find_library(WPTT_LIB_GOBJECT NAMES libgobject-2.0.so gobject-2.0
+    PATHS "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  find_library(WPTT_LIB_GLIB NAMES libglib-2.0.so glib-2.0
+    PATHS "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  find_library(WPTT_LIB_HARFBUZZ NAMES libharfbuzz.so harfbuzz
+    PATHS "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  find_library(WPTT_LIB_PCRE2 NAMES libpcre2-8.so pcre2-8
+    PATHS "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  find_library(WPTT_LIB_FFI NAMES libffi.so ffi
+    PATHS "${_WPTT_LIBDIR}" NO_DEFAULT_PATH)
+  if(NOT WPTT_LIB_WAYLAND)
+    find_library(WPTT_LIB_WAYLAND wayland-client)
+  endif()
+  if(NOT WPTT_LIB_CAIRO)
+    find_library(WPTT_LIB_CAIRO cairo)
+  endif()
   target_link_libraries(whistle_ptt_overlay PUBLIC
     whistle_ptt_overlay_text
-    ${WPTT_WAYLAND_LIBRARIES}
-    ${WPTT_CAIRO_LIBRARIES}
-    ${WPTT_PANGO_LIBRARIES}
-    ffi
+    ${WPTT_LIB_WAYLAND}
+    ${WPTT_LIB_PANGOCAIRO}
+    ${WPTT_LIB_PANGO}
+    ${WPTT_LIB_CAIRO}
+    ${WPTT_LIB_GOBJECT}
+    ${WPTT_LIB_GLIB}
+    ${WPTT_LIB_HARFBUZZ}
+    ${WPTT_LIB_PCRE2}
+    ${WPTT_LIB_FFI}
   )
   target_compile_options(whistle_ptt_overlay PRIVATE
     ${WPTT_WAYLAND_CFLAGS_OTHER}
@@ -99,17 +130,12 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/src/paste_xtest.c")
       "${CMAKE_SOURCE_DIR}/include"
     )
     target_include_directories(whistle_ptt_paste PRIVATE ${WPTT_XTST_INCLUDE_DIRS})
-    # Force system shared libs — sysroot ships static libX11.a / libXtst.a.
-    find_library(WPTT_LIB_XTST Xtst PATHS /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
-    find_library(WPTT_LIB_X11 X11 PATHS /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
-    find_library(WPTT_LIB_XEXT Xext PATHS /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
-    find_library(WPTT_LIB_XCB xcb PATHS /usr/lib/aarch64-linux-gnu NO_DEFAULT_PATH)
-    if(NOT WPTT_LIB_XTST)
-      find_library(WPTT_LIB_XTST Xtst)
-    endif()
-    if(NOT WPTT_LIB_X11)
-      find_library(WPTT_LIB_X11 X11)
-    endif()
+    # Force system shared libs — never sysroot .a (bloat + host RUNPATH).
+    # Host may lack unversioned libXtst.so; use the SONAME symlink.
+    set(WPTT_LIB_XTST /usr/lib/aarch64-linux-gnu/libXtst.so.6 CACHE FILEPATH "" FORCE)
+    set(WPTT_LIB_X11 /usr/lib/aarch64-linux-gnu/libX11.so CACHE FILEPATH "" FORCE)
+    set(WPTT_LIB_XEXT /usr/lib/aarch64-linux-gnu/libXext.so CACHE FILEPATH "" FORCE)
+    set(WPTT_LIB_XCB /usr/lib/aarch64-linux-gnu/libxcb.so CACHE FILEPATH "" FORCE)
     target_link_libraries(whistle_ptt_paste PUBLIC
       ${WPTT_LIB_XTST}
       ${WPTT_LIB_X11}

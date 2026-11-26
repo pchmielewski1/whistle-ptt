@@ -13,11 +13,16 @@ if(EXISTS "${WPTT_SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig")
   set(ENV{PKG_CONFIG_PATH}
       "${WPTT_SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${WPTT_SYSROOT}/usr/share/pkgconfig:$ENV{PKG_CONFIG_PATH}")
   include_directories(SYSTEM "${WPTT_SYSROOT}/usr/include")
-  link_directories("${WPTT_SYSROOT}/usr/lib/aarch64-linux-gnu")
+  # Do NOT link_directories(sysroot): ld prefers .a over .so there and embeds a
+  # RUNPATH to the build host. Runtime libs come from the system (or Track B
+  # find_library paths under /usr/lib/aarch64-linux-gnu).
 endif()
 
 set(WPTT_CACTUS_DIR "${CMAKE_SOURCE_DIR}/third_party/cactus/linux-arm64")
-set(WHISTLE_CACT "${CMAKE_SOURCE_DIR}/third_party/cactus/models/whistle.cact")
+# Overridable via -DWHISTLE_CACT=… (packaging uses the install path).
+# Runtime WPTT_MODEL still wins over the baked-in default.
+set(WHISTLE_CACT "${CMAKE_SOURCE_DIR}/third_party/cactus/models/whistle.cact"
+    CACHE FILEPATH "Default path to whistle.cact (override with WPTT_MODEL)")
 set(WHISTLE_SILENCE_WAV "${CMAKE_SOURCE_DIR}/third_party/cactus/models/silence_1s.wav")
 
 find_package(PkgConfig QUIET)
@@ -56,6 +61,12 @@ endif()
 
 add_executable(whistle-ptt src/main.c)
 target_link_libraries(whistle-ptt PRIVATE whistle_ptt_core)
+# Packaged binary must not embed build-host sysroot RUNPATH.
+set_target_properties(whistle-ptt PROPERTIES
+  BUILD_RPATH ""
+  INSTALL_RPATH ""
+  SKIP_BUILD_RPATH TRUE
+)
 
 if(WPTT_BUILD_TESTS)
   enable_testing()

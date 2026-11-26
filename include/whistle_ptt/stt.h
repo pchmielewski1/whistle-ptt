@@ -17,6 +17,12 @@ int wptt_stt_start_utterance(wptt_stt *stt);
 int wptt_stt_feed_pcm_f32(wptt_stt *stt, const float *samples, size_t n);
 
 /*
+ * Copy last partial transcript from the most recent feed into buf (UTF-8,
+ * NUL-terminated). Empty string if none yet. Returns 0 on success, -1 on error.
+ */
+int wptt_stt_last_partial(const wptt_stt *stt, char *buf, size_t cap);
+
+/*
  * Finalize stream. On success sets *text_out to heap UTF-8 (caller frees)
  * or NULL / empty string for silence. Returns 0 on success.
  */
