@@ -24,20 +24,21 @@ fi
 export PKG_CONFIG_PATH="${SYSROOT_PC}:${SYSROOT_SHARE_PC}${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 
 INSTALL_CACT="/usr/share/${PKG_NAME}/models/whistle.cact"
+# Keep packaging out of developer `build/` so tree WHISTLE_CACT stays intact.
+DEB_BUILD="${ROOT}/build-deb"
 
-echo "==> configure + build"
-# Bake install-path default into the binary; WPTT_MODEL still overrides at runtime.
-# Unit tests that load the model set WPTT_MODEL to the build-tree weights.
-cmake -S "${ROOT}" -B "${ROOT}/build" \
+echo "==> configure + build (${DEB_BUILD})"
+# Bake install-path default into the packaged binary; WPTT_MODEL still overrides.
+cmake -S "${ROOT}" -B "${DEB_BUILD}" \
   -DWPTT_BUILD_TESTS=ON \
   -DWPTT_ENABLE_TRACK_B=ON \
   -DWHISTLE_CACT="${INSTALL_CACT}"
-cmake --build "${ROOT}/build" -j"$(nproc)"
+cmake --build "${DEB_BUILD}" -j"$(nproc)"
 # Packaging fails if any ctest fails (no masked exits).
 WPTT_MODEL="${CACTUS}/models/whistle.cact" \
-  ctest --test-dir "${ROOT}/build" --output-on-failure
+  ctest --test-dir "${DEB_BUILD}" --output-on-failure
 
-BIN="${ROOT}/build/whistle-ptt"
+BIN="${DEB_BUILD}/whistle-ptt"
 if [[ ! -x "${BIN}" ]]; then
   echo "error: missing binary ${BIN}" >&2
   exit 1
