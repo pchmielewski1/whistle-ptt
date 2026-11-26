@@ -37,6 +37,11 @@ void wptt_ptt_destroy(wptt_ptt *ptt)
     free(ptt);
 }
 
+int wptt_ptt_is_active(const wptt_ptt *ptt)
+{
+    return ptt && ptt->state == WPTT_PTT_STATE_ACTIVE;
+}
+
 static int paste_if_nonempty(wptt_paste *paste, const char *text)
 {
     if (!paste)
