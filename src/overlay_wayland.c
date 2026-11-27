@@ -332,7 +332,25 @@ int wptt_overlay_show(wptt_overlay *ov)
 
     wl_surface_commit(ov->surface);
     ov->visible = 1;
-    wl_display_roundtrip(ov->display);
+
+    /*
+     * labwc/wlroots delivers layer-surface configure asynchronously. A single
+     * roundtrip often returns before configure — then set_text no-ops forever
+     * (!configured). Dispatch until configured or timeout.
+     */
+    {
+        int i;
+        for (i = 0; i < 50 && !ov->configured; i++) {
+            if (wl_display_dispatch(ov->display) == -1)
+                break;
+        }
+    }
+    if (!ov->configured) {
+        fprintf(stderr,
+                "whistle-ptt: overlay configure timeout (cloud may be blank)\n");
+        fflush(stderr);
+        return -1;
+    }
     return 0;
 }
 
