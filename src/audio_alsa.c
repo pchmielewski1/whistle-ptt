@@ -16,7 +16,8 @@
 enum {
     WPTT_AUDIO_RATE_HZ = 16000,
     WPTT_AUDIO_CHANNELS = 1,
-    WPTT_AUDIO_CHUNK_SAMPLES = 16000
+    /* 0.5 s chunks → faster first partial on CM0 (was 1.0 s / 16000). */
+    WPTT_AUDIO_CHUNK_SAMPLES = 8000
 };
 
 struct wptt_audio {

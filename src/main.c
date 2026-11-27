@@ -133,12 +133,14 @@ static void drain_audio_chunk(void)
         return;
 
     if (wptt_stt_feed_pcm_f32(g_stt, local, n) != 0) {
-        log_msg("stt feed failed");
-        (void)wptt_ptt_on_event(g_ptt, WPTT_FATAL, NULL);
+        /* Soft-fail: keep session alive; next chunk or UP may still work. */
+        log_msg("stt feed failed (continuing)");
         return;
     }
     if (wptt_stt_last_partial(g_stt, partial, sizeof(partial)) == 0 &&
         partial[0] != '\0') {
+        fprintf(stderr, "whistle-ptt: partial: %s\n", partial);
+        fflush(stderr);
         view.text = partial;
         view.is_pending = 1;
         (void)wptt_ptt_on_event(g_ptt, WPTT_PARTIAL_TEXT, &view);
