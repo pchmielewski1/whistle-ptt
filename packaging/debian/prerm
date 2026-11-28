@@ -14,6 +14,10 @@ case "$1" in
         systemctl --user disable --now whistle-ptt.service >/dev/null 2>&1 || true
       fi
     fi
+    # Restore original ZClaw binary if we wrapped it.
+    if [ "$1" = "remove" ] && [ -x /usr/share/APPLaunch/bin/ZClaw.bin ]; then
+      mv -f /usr/share/APPLaunch/bin/ZClaw.bin /usr/share/APPLaunch/bin/ZClaw
+    fi
     ;;
 esac
 

@@ -1,4 +1,4 @@
-# E2E — CardputerZero (`pi@192.168.1.13`)
+# E2E — CardputerZero
 
 Date: 2026-11-26  
 Package: `whistle-ptt_0.1.0_arm64.deb`  

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Build whistle-ptt_0.1.0_arm64.deb on the Spark aarch64 build host.
+# Build whistle-ptt_<ver>_arm64.deb on an aarch64 build host.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG_NAME="whistle-ptt"
-PKG_VER="0.1.0"
+PKG_VER="0.2.11"
 ARCH="arm64"
 STAGE="${ROOT}/packaging/stage"
 OUT_DEB="${ROOT}/packaging/${PKG_NAME}_${PKG_VER}_${ARCH}.deb"
@@ -51,9 +51,17 @@ mkdir -p \
   "${STAGE}/usr/bin" \
   "${STAGE}/usr/share/${PKG_NAME}/models" \
   "${STAGE}/usr/lib/systemd/user" \
-  "${STAGE}/usr/share/doc/${PKG_NAME}"
+  "${STAGE}/usr/share/doc/${PKG_NAME}" \
+  "${STAGE}/usr/lib/udev/rules.d"
 
 install -m 0755 "${BIN}" "${STAGE}/usr/bin/whistle-ptt"
+mkdir -p "${STAGE}/usr/lib/${PKG_NAME}"
+if [[ -f "${DEB_BUILD}/libwptt_zclaw_paste.so" ]]; then
+  install -m 0755 "${DEB_BUILD}/libwptt_zclaw_paste.so" \
+    "${STAGE}/usr/lib/${PKG_NAME}/libwptt_zclaw_paste.so"
+fi
+install -m 0755 "${ROOT}/packaging/zclaw-with-wptt-paste" \
+  "${STAGE}/usr/share/${PKG_NAME}/zclaw-with-wptt-paste"
 install -m 0644 "${CACTUS}/models/whistle.cact" \
   "${STAGE}/usr/share/${PKG_NAME}/models/whistle.cact"
 if [[ -f "${CACTUS}/SHA256SUMS" ]]; then
@@ -64,6 +72,14 @@ install -m 0644 "${ROOT}/systemd/whistle-ptt.service" \
   "${STAGE}/usr/lib/systemd/user/whistle-ptt.service"
 install -m 0644 "${ROOT}/README.md" \
   "${STAGE}/usr/share/doc/${PKG_NAME}/README.md"
+install -m 0644 "${ROOT}/packaging/debian/copyright" \
+  "${STAGE}/usr/share/doc/${PKG_NAME}/copyright"
+install -m 0644 "${ROOT}/LICENSE" \
+  "${STAGE}/usr/share/doc/${PKG_NAME}/LICENSE"
+install -m 0644 "${ROOT}/NOTICE" \
+  "${STAGE}/usr/share/doc/${PKG_NAME}/NOTICE"
+install -m 0644 "${ROOT}/packaging/udev/99-whistle-ptt-uinput.rules" \
+  "${STAGE}/usr/lib/udev/rules.d/99-whistle-ptt-uinput.rules"
 
 # Debian metadata
 install -m 0644 "${ROOT}/packaging/debian/control" "${STAGE}/DEBIAN/control"
@@ -74,12 +90,12 @@ install -m 0644 "${ROOT}/packaging/debian/control" "${STAGE}/DEBIAN/control"
   echo "Section: sound"
   echo "Priority: optional"
   echo "Architecture: ${ARCH}"
-  echo "Maintainer: CardputerZero <noreply@localhost>"
-  echo "Depends: libc6, libc++1, libc++abi1, libasound2, libwayland-client0, libcairo2, libpangocairo-1.0-0, libx11-6, libxtst6"
+  echo "Maintainer: whistle-ptt authors <noreply@localhost>"
+  echo "Depends: libc6, libc++1, libc++abi1, libasound2"
   echo "Description: Push-to-talk speech-to-text daemon (Cactus Whistle)"
   echo " Always-on native daemon for CardputerZero: Ctrl+M hold shows a live"
   echo " transcript cloud; release append-pastes into the focused client without"
-  echo " sending Enter. Coexists with ZClaw."
+  echo " sending Enter. Coexists with ZClaw. Includes Apache-2.0 Cactus Whistle."
 } > "${STAGE}/DEBIAN/control"
 
 install -m 0755 "${ROOT}/packaging/debian/postinst" "${STAGE}/DEBIAN/postinst"

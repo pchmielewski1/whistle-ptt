@@ -8,7 +8,7 @@
 enum {
     WPTT_AUDIO_RATE_HZ = 16000,
     WPTT_AUDIO_CHANNELS = 1,
-    WPTT_AUDIO_CHUNK_SAMPLES = 8000 /* ~0.5 s @ 16 kHz */
+    WPTT_AUDIO_CHUNK_SAMPLES = 16000 /* ~1.0 s @ 16 kHz (Cactus default) */
 };
 
 void wptt_audio_s16le_mono_to_f32(const int16_t *in, size_t n, float *out);
@@ -31,8 +31,8 @@ static int test_audio_format_is_16k_mono_f32(void)
         return 1;
     }
 
-    if (WPTT_AUDIO_CHUNK_SAMPLES != 8000) {
-        fprintf(stderr, "FAIL: chunk samples want 8000 got %d\n",
+    if (WPTT_AUDIO_CHUNK_SAMPLES != 16000) {
+        fprintf(stderr, "FAIL: chunk samples want 16000 got %d\n",
                 WPTT_AUDIO_CHUNK_SAMPLES);
         return 1;
     }

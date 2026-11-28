@@ -19,6 +19,28 @@ wptt_user_systemctl() {
 
 case "$1" in
   configure)
+    # Virtual keyboard for paste (group input already has pi on CardputerZero).
+    if [ -e /dev/uinput ]; then
+      chgrp input /dev/uinput 2>/dev/null || true
+      chmod 0660 /dev/uinput 2>/dev/null || true
+    fi
+    if command -v udevadm >/dev/null 2>&1; then
+      udevadm control --reload-rules >/dev/null 2>&1 || true
+      udevadm trigger --name-match=uinput >/dev/null 2>&1 || true
+    fi
+    # Wrap ZClaw so LD_PRELOAD exposes cp0_keyboard_inject_text over a socket.
+    ZBIN="/usr/share/APPLaunch/bin/ZClaw"
+    ZREAL="/usr/share/APPLaunch/bin/ZClaw.bin"
+    ZWRAP="/usr/share/whistle-ptt/zclaw-with-wptt-paste"
+    if [ -x "$ZBIN" ] && [ -x "$ZWRAP" ]; then
+      if [ ! -e "$ZREAL" ]; then
+        mv "$ZBIN" "$ZREAL"
+      fi
+      if [ -e "$ZREAL" ]; then
+        install -m 0755 "$ZWRAP" "$ZBIN"
+      fi
+      echo "whistle-ptt: ZClaw wrapped for UTF-8 paste — reopen ZClaw (hold ESC → open again)"
+    fi
     if command -v systemctl >/dev/null 2>&1; then
       wptt_user_systemctl daemon-reload >/dev/null 2>&1 || true
       wptt_user_systemctl reenable whistle-ptt.service >/dev/null 2>&1 || true
