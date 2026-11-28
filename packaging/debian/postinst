@@ -50,9 +50,7 @@ case "$1" in
       if wptt_user_systemctl is-enabled whistle-ptt.service >/dev/null 2>&1; then
         wptt_user_systemctl start whistle-ptt.service >/dev/null 2>&1 || true
       fi
-      echo "whistle-ptt: from a labwc session terminal, import display env then start:"
-      echo "  systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR"
-      echo "  systemctl --user enable --now whistle-ptt.service"
+      echo "whistle-ptt: re-enter the graphical session (or reboot), then hold Ctrl+M to talk."
     fi
     ;;
 esac
