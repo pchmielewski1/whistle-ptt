@@ -1,0 +1,77 @@
+name: release-deb
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-arm64-deb:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config \
+            g++ libc++-dev libc++abi-dev \
+            libasound2-dev \
+            curl ca-certificates dpkg-dev
+
+      - name: Fetch pinned Cactus engine + Whistle model
+        run: ./scripts/fetch_cactus_arm64.sh
+
+      - name: Ensure silence fixture for ctest
+        run: |
+          out=third_party/cactus/models/silence_1s.wav
+          if [[ ! -f "$out" ]]; then
+            python3 - <<'PY'
+          import wave, pathlib
+          p = pathlib.Path("third_party/cactus/models/silence_1s.wav")
+          p.parent.mkdir(parents=True, exist_ok=True)
+          with wave.open(str(p), "w") as w:
+              w.setnchannels(1)
+              w.setsampwidth(2)
+              w.setframerate(16000)
+              w.writeframes(b"\x00\x00" * 16000)
+          PY
+          fi
+
+      - name: Build .deb
+        run: ./packaging/build-deb.sh
+
+      - name: Locate artifact
+        id: deb
+        run: |
+          deb=$(ls -1 packaging/whistle-ptt_*_arm64.deb | head -1)
+          echo "path=$deb" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$deb")" >> "$GITHUB_OUTPUT"
+          ls -lh "$deb"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whistle-ptt-arm64-deb
+          path: ${{ steps.deb.outputs.path }}
+
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          deb="${{ steps.deb.outputs.path }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$deb" --clobber
+          else
+            gh release create "$tag" "$deb" \
+              --title "$tag" \
+              --notes "whistle-ptt for CardputerZero (arm64). Install: \`sudo dpkg -i $(basename "$deb")\` then re-enter the graphical session and hold Ctrl+M."
+          fi
