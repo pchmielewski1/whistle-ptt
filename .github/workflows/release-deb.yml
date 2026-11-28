@@ -2,6 +2,7 @@ name: release-deb
 
 on:
   push:
+    branches: [main]
     tags:
       - "v*"
   workflow_dispatch:
@@ -23,7 +24,7 @@ jobs:
             build-essential cmake pkg-config \
             g++ libc++-dev libc++abi-dev \
             libasound2-dev \
-            curl ca-certificates dpkg-dev
+            curl ca-certificates dpkg-dev python3
 
       - name: Fetch pinned Cactus engine + Whistle model
         run: ./scripts/fetch_cactus_arm64.sh
@@ -61,17 +62,47 @@ jobs:
           name: whistle-ptt-arm64-deb
           path: ${{ steps.deb.outputs.path }}
 
-      - name: Publish to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+      # Version tag → versioned Release asset
+      - name: Publish versioned GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
           deb="${{ steps.deb.outputs.path }}"
+          notes="whistle-ptt for CardputerZero (arm64).
+
+          Install:
+          \`\`\`bash
+          sudo dpkg -i $(basename "$deb")
+          \`\`\`
+          Re-enter the graphical session (or reboot), then hold Ctrl+M."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$deb" --clobber
           else
-            gh release create "$tag" "$deb" \
-              --title "$tag" \
-              --notes "whistle-ptt for CardputerZero (arm64). Install: \`sudo dpkg -i $(basename "$deb")\` then re-enter the graphical session and hold Ctrl+M."
+            gh release create "$tag" "$deb" --title "$tag" --notes "$notes"
+          fi
+
+      # Every successful main build → downloadable "latest" release
+      - name: Publish latest Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deb="${{ steps.deb.outputs.path }}"
+          notes="Latest arm64 .deb for CardputerZero (built from main).
+
+          Install:
+          \`\`\`bash
+          sudo dpkg -i $(basename "$deb")
+          \`\`\`
+          Re-enter the graphical session (or reboot), then hold Ctrl+M."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "$deb" --clobber
+            gh release edit latest --notes "$notes"
+          else
+            gh release create latest "$deb" \
+              --title "Latest" \
+              --notes "$notes" \
+              --latest
           fi
