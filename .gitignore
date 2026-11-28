@@ -1,0 +1,43 @@
+# Build / IDE
+build/
+build-deb/
+cmake-build-*/
+out/
+*.o
+*.a
+*.so
+*.so.*
+compile_commands.json
+.cache/
+# Packaging artifacts
+packaging/stage/
+packaging/*.deb
+# Cactus runtime blobs (PINNED.md / header / sums stay committed)
+third_party/cactus/linux-arm64/
+third_party/cactus/models/
+third_party/cactus/*.a
+third_party/cactus/cactus
+*.cact
+!third_party/cactus/PINNED.md
+!third_party/cactus/cactus.h
+!third_party/cactus/SHA256SUMS
+# Build-host sysroot
+third_party/sysroot/
+# Local capture dumps / screenshots
+recordings/
+docs/fb_*.png
+docs/fb_*.ppm
+# Editor / OS / agent tooling
+.vscode/
+.idea/
+.claude/
+.cursor/
+*.swp
+*~
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+.env
+*.key
+*.pem

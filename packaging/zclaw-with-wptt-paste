@@ -1,0 +1,4 @@
+#!/bin/sh
+# Launch ZClaw with whistle-ptt UTF-8 paste preload (cp0_keyboard_inject_text).
+export LD_PRELOAD="/usr/lib/whistle-ptt/libwptt_zclaw_paste.so${LD_PRELOAD:+:$LD_PRELOAD}"
+exec /usr/share/APPLaunch/bin/ZClaw.bin "$@"

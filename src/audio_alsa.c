@@ -7,18 +7,55 @@
 #include <alsa/asoundlib.h>
 
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 enum {
     WPTT_AUDIO_RATE_HZ = 16000,
     WPTT_AUDIO_CHANNELS = 1,
-    /* 0.5 s chunks → faster first partial on CM0 (was 1.0 s / 16000). */
-    WPTT_AUDIO_CHUNK_SAMPLES = 8000
+    /* ~1 s — Cactus docs: feed about one second; 100 ms chunks commit wrong. */
+    WPTT_AUDIO_CHUNK_SAMPLES = 16000
 };
+
+/* Soft gain. Default 1.0 (unit tests); device unit sets WPTT_MIC_GAIN. */
+static float mic_gain(void)
+{
+    const char *e = getenv("WPTT_MIC_GAIN");
+    float g = 1.0f;
+    if (e && e[0]) {
+        g = (float)atof(e);
+        if (g < 0.5f)
+            g = 0.5f;
+        if (g > 24.0f)
+            g = 24.0f;
+    }
+    return g;
+}
+
+/*
+ * Cabin/boom cut. WPTT_HPF_HZ (default 120). Set 0 to disable.
+ */
+static float hpf_hz(void)
+{
+    const char *e = getenv("WPTT_HPF_HZ");
+    float hz = 120.0f;
+    if (e && e[0])
+        hz = (float)atof(e);
+    if (hz < 0.0f)
+        hz = 0.0f;
+    if (hz > 400.0f)
+        hz = 400.0f;
+    return hz;
+}
 
 struct wptt_audio {
     wptt_audio_chunk_cb cb;
@@ -29,6 +66,9 @@ struct wptt_audio {
     atomic_int stop_flag;
     int16_t *s16_buf;
     float *f32_buf;
+    float hpf_r; /* exp(-2π fc/fs); 0 = bypass */
+    float hpf_x1;
+    float hpf_y1;
 };
 
 /* --- unit-testable helpers --- */
@@ -36,6 +76,7 @@ struct wptt_audio {
 void wptt_audio_s16le_mono_to_f32(const int16_t *in, size_t n, float *out)
 {
     size_t i;
+    float g = mic_gain();
     if (!out)
         return;
     if (!in) {
@@ -43,8 +84,14 @@ void wptt_audio_s16le_mono_to_f32(const int16_t *in, size_t n, float *out)
             out[i] = 0.0f;
         return;
     }
-    for (i = 0; i < n; i++)
-        out[i] = (float)in[i] / 32768.0f;
+    for (i = 0; i < n; i++) {
+        float v = ((float)in[i] / 32768.0f) * g;
+        if (v > 1.0f)
+            v = 1.0f;
+        else if (v < -1.0f)
+            v = -1.0f;
+        out[i] = v;
+    }
 }
 
 int wptt_audio_format_is_16k_mono_f32(int rate_hz, int channels, int sample_bytes)
@@ -122,6 +169,45 @@ out:
     return err;
 }
 
+static void apply_hpf(wptt_audio *a, float *x, size_t n)
+{
+    size_t i;
+    float r, x1, y1;
+
+    if (!a || a->hpf_r <= 0.0f || !x)
+        return;
+    r = a->hpf_r;
+    x1 = a->hpf_x1;
+    y1 = a->hpf_y1;
+    for (i = 0; i < n; i++) {
+        float xi = x[i];
+        float yi = xi - x1 + r * y1;
+        x[i] = yi;
+        x1 = xi;
+        y1 = yi;
+    }
+    a->hpf_x1 = x1;
+    a->hpf_y1 = y1;
+}
+
+/* Reset PCM into a clean PREPARED state for the next capture. */
+static int pcm_rearm(snd_pcm_t *pcm)
+{
+    int err;
+
+    if (!pcm)
+        return -EINVAL;
+    (void)snd_pcm_drop(pcm);
+    err = snd_pcm_prepare(pcm);
+    if (err < 0) {
+        err = snd_pcm_recover(pcm, err, 1);
+        if (err < 0)
+            return err;
+        err = snd_pcm_prepare(pcm);
+    }
+    return err;
+}
+
 static void *capture_thread(void *arg)
 {
     wptt_audio *a = (wptt_audio *)arg;
@@ -134,12 +220,20 @@ static void *capture_thread(void *arg)
                !atomic_load(&a->stop_flag)) {
             got = snd_pcm_readi(a->pcm, a->s16_buf + filled,
                                 WPTT_AUDIO_CHUNK_SAMPLES - filled);
-            if (got == -EPIPE) {
-                snd_pcm_prepare(a->pcm);
+            if (got == -EPIPE || got == -ESTRPIPE) {
+                if (snd_pcm_recover(a->pcm, (int)got, 1) < 0)
+                    (void)pcm_rearm(a->pcm);
                 continue;
             }
             if (got < 0) {
-                atomic_store(&a->stop_flag, 1);
+                /* abort() on PTT-up is expected — don't treat as fatal noise. */
+                if (!atomic_load(&a->stop_flag)) {
+                    fprintf(stderr, "whistle-ptt: alsa readi %s\n",
+                            snd_strerror((int)got));
+                    fflush(stderr);
+                    if (snd_pcm_recover(a->pcm, (int)got, 1) >= 0)
+                        continue;
+                }
                 break;
             }
             filled += (size_t)got;
@@ -147,14 +241,14 @@ static void *capture_thread(void *arg)
 
         if (filled == 0)
             break;
-        if (filled < (size_t)WPTT_AUDIO_CHUNK_SAMPLES) {
-            memset(a->s16_buf + filled, 0,
-                   (WPTT_AUDIO_CHUNK_SAMPLES - filled) * sizeof(int16_t));
-            filled = WPTT_AUDIO_CHUNK_SAMPLES;
-        }
-
+        /*
+         * Never zero-pad: silence padding makes Whistle hallucinate
+         * "Thank you" / "Dziękuję bardzo" (Cactus llms.txt). Deliver the
+         * samples we actually captured (full ~1 s, or final short chunk).
+         */
         wptt_audio_s16le_mono_to_f32(a->s16_buf, filled, a->f32_buf);
-        if (a->cb && !atomic_load(&a->stop_flag))
+        apply_hpf(a, a->f32_buf, filled);
+        if (a->cb)
             a->cb(a->f32_buf, filled, a->user);
     }
     return NULL;
@@ -180,6 +274,16 @@ int wptt_audio_open(wptt_audio **out, wptt_audio_chunk_cb cb, void *user)
         free(a->f32_buf);
         free(a);
         return -1;
+    }
+    {
+        float hz = hpf_hz();
+        if (hz > 0.0f)
+            a->hpf_r = expf(-2.0f * (float)M_PI * hz /
+                            (float)WPTT_AUDIO_RATE_HZ);
+        else
+            a->hpf_r = 0.0f;
+        a->hpf_x1 = 0.0f;
+        a->hpf_y1 = 0.0f;
     }
 
     err = open_capture_device(&a->pcm);
@@ -218,9 +322,16 @@ int wptt_audio_start(wptt_audio *audio)
         return -1;
 
     atomic_store(&audio->stop_flag, 0);
-    err = snd_pcm_prepare(audio->pcm);
-    if (err < 0)
+    audio->hpf_x1 = 0.0f;
+    audio->hpf_y1 = 0.0f;
+    /* Full rearm: after abort()+drop() the stream must be prepared again. */
+    err = pcm_rearm(audio->pcm);
+    if (err < 0) {
+        fprintf(stderr, "whistle-ptt: alsa rearm failed: %s\n",
+                snd_strerror(err));
+        fflush(stderr);
         return -1;
+    }
     if (pthread_create(&audio->thread, NULL, capture_thread, audio) != 0)
         return -1;
     atomic_store(&audio->thread_running, 1);
@@ -233,12 +344,17 @@ int wptt_audio_stop(wptt_audio *audio)
         return -1;
     if (!atomic_load(&audio->thread_running))
         return 0;
+    /*
+     * Signal stop and let the capture thread deliver its last partial
+     * period before we tear the PCM down. Immediate drop() was discarding
+     * up to ~1 s still sitting in the ALSA buffer on PTT release.
+     */
     atomic_store(&audio->stop_flag, 1);
     if (audio->pcm)
-        snd_pcm_drop(audio->pcm);
+        (void)snd_pcm_abort(audio->pcm);
     pthread_join(audio->thread, NULL);
     atomic_store(&audio->thread_running, 0);
     if (audio->pcm)
-        snd_pcm_prepare(audio->pcm);
+        (void)pcm_rearm(audio->pcm);
     return 0;
 }

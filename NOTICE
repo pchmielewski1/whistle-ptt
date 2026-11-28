@@ -1,0 +1,21 @@
+whistle-ptt
+Copyright 2026 the whistle-ptt authors
+
+This product includes software and model weights developed by Cactus Compute:
+
+  Cactus runtime (engine, libcactus.a, cactus.h)
+    https://github.com/cactus-compute/cactus
+    https://huggingface.co/Cactus-Compute/cactus
+    Copyright Cactus Compute
+    Licensed under the Apache License, Version 2.0
+
+  Whistle speech model (whistle.cact)
+    https://huggingface.co/Cactus-Compute/whistle
+    Copyright Cactus Compute
+    Licensed under the Apache License, Version 2.0
+
+See the License for the specific language governing permissions and
+limitations under the License. Full text: LICENSE
+
+Vendored Wayland protocol XML (wlr-layer-shell-unstable-v1.xml) retains its
+original copyright notice from Drew DeVault / wlroots contributors.

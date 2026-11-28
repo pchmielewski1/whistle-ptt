@@ -81,17 +81,20 @@ int wptt_ptt_on_event(wptt_ptt *ptt, wptt_event ev, const wptt_text_view *view)
         if (ptt->state == WPTT_PTT_STATE_ACTIVE)
             return 0;
 
-        if (ptt->deps.audio) {
-            if (wptt_audio_start(ptt->deps.audio) != 0)
-                return -1;
-            audio_started = 1;
-        }
+        /* STT ready + ACTIVE before mic — else first ~1 s chunk is drained
+         * while idle and dropped (cuts utterance start → weird words). */
         if (ptt->deps.stt) {
-            if (wptt_stt_start_utterance(ptt->deps.stt) != 0) {
-                rollback_down(ptt, audio_started, 0, 0);
+            if (wptt_stt_start_utterance(ptt->deps.stt) != 0)
+                return -1;
+            stt_started = 1;
+        }
+        ptt->state = WPTT_PTT_STATE_ACTIVE;
+        if (ptt->deps.audio) {
+            if (wptt_audio_start(ptt->deps.audio) != 0) {
+                rollback_down(ptt, 0, stt_started, 0);
                 return -1;
             }
-            stt_started = 1;
+            audio_started = 1;
         }
         if (ptt->deps.overlay) {
             if (wptt_overlay_show(ptt->deps.overlay) != 0) {
@@ -101,7 +104,6 @@ int wptt_ptt_on_event(wptt_ptt *ptt, wptt_event ev, const wptt_text_view *view)
             overlay_shown = 1;
         }
         (void)overlay_shown;
-        ptt->state = WPTT_PTT_STATE_ACTIVE;
         return 0;
     }
 

@@ -6,33 +6,32 @@
 
 | Role | Machine | What happens |
 |------|---------|----------------|
-| **Build host (primary)** | Spark workspace `/home/user/cardputerzero` (aarch64, fast) | Code, compile, unit tests, produce `.deb` |
-| **Device (target)** | CardputerZero `pi@192.168.1.13` | Install `.deb`, on-device E2E (mic, overlay, paste, ZClaw) |
+| **Build host** | aarch64 Linux (same ISA as the device) | Code, compile, unit tests, produce `.deb` |
+| **Device (target)** | CardputerZero | Install `.deb`, on-device E2E (mic, overlay, paste, ZClaw) |
 
-CardputerZero is too slow/RAM-tight for routine compiles — do **not** build there unless recovering a broken build host.
+CardputerZero is too slow/RAM-tight for routine compiles — prefer building on a faster aarch64 host.
 
-## Build-host tree (already fetched)
+## Layout after `scripts/fetch_cactus_arm64.sh`
 
 ```
-whistle-ptt/third_party/cactus/
+third_party/cactus/
   linux-arm64/
     cactus          # CLI runner (ELF aarch64)
     libcactus.a     # static library to link
     cactus.h        # C API
   models/
     whistle.cact    # 16.9 MB weights
-    silence_1s.wav  # unit/smoke silence
+    silence_1s.wav  # unit/smoke silence (optional)
   SHA256SUMS
   PINNED.md
 ```
 
-Absolute root:
+Large blobs stay on the build host (gitignored) and ship inside the `.deb`.
 
-```
-/home/user/cardputerzero/whistle-ptt/third_party/cactus/
-```
+## License
 
-Device still has a mirror at `/home/pi/whistle-ptt-deps/` for runner smokes; packaging should install weights/engine into the `.deb` (or postinst from these pins) so the board does not need a separate fetch during normal install.
+Engine and Whistle weights are **Apache-2.0** (Cactus Compute). See repo root
+`LICENSE`, `NOTICE`, and `packaging/debian/copyright`.
 
 ## Pins
 
@@ -41,7 +40,6 @@ Device still has a mirror at `/home/pi/whistle-ptt-deps/` for runner smokes; pac
 | Engine platform | `linux-arm64` |
 | Engine release | Hugging Face `Cactus-Compute/cactus` tag **`v4.0.0`** path `releases/4.0.0/linux-arm64/` |
 | Weights repo | Hugging Face `Cactus-Compute/whistle` (`whistle.cact`) |
-| Build threads (compile) | use host `nproc` freely |
 | Runtime threads (STT on device) | prefer **2** |
 
 ### Upstream URLs (re-fetch only if missing)
@@ -77,10 +75,10 @@ int cactus_stream_transcribe_stop(char* out, int out_capacity);
 ```
 
 - **Language auto-detect:** `language = NULL`
-- **Live cloud:** `cactus_stream_transcribe_process` (~1 s chunks); release → `cactus_stream_transcribe_stop`
+- **Live cloud:** `cactus_stream_transcribe_process`; release → `cactus_stream_transcribe_stop`
 - **Silence:** empty `text` (verified with `silence_1s.wav`)
 
-## CMake / link (on build host)
+## CMake / link
 
 ```
 -I${CMAKE_SOURCE_DIR}/third_party/cactus/linux-arm64
@@ -88,23 +86,18 @@ int cactus_stream_transcribe_stop(char* out, int out_capacity);
 -lcactus -lpthread -lm -ldl
 ```
 
-Weights for local tests:
+Weights for local tests: `${CMAKE_SOURCE_DIR}/third_party/cactus/models/whistle.cact`
 
-```
-${CMAKE_SOURCE_DIR}/third_party/cactus/models/whistle.cact
-```
-
-## Smoke (build host — already OK)
+## Smoke
 
 ```bash
-./whistle-ptt/third_party/cactus/linux-arm64/cactus \
-  --model ./whistle-ptt/third_party/cactus/models/whistle.cact \
-  --audio ./whistle-ptt/third_party/cactus/models/silence_1s.wav \
+./third_party/cactus/linux-arm64/cactus \
+  --model ./third_party/cactus/models/whistle.cact \
+  --audio ./third_party/cactus/models/silence_1s.wav \
   --threads 2
-# → {"text":"","language":"","ttft_ms":0.0,"decode_tps":0.0}
 ```
 
 ## Git policy
 
 - Commit: `cactus.h`, `PINNED.md`, `SHA256SUMS` (small metadata).
-- Keep large blobs (`libcactus.a`, `cactus`, `whistle.cact`) **on the build host** under `third_party/cactus/` (gitignored); ship them inside the `.deb` for the device.
+- Keep large blobs (`libcactus.a`, `cactus`, `whistle.cact`) gitignored; ship them inside the `.deb`.
