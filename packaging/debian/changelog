@@ -1,3 +1,22 @@
+whistle-ptt (0.2.13) unstable; urgency=medium
+
+  * main.c purity refactor: DRY helpers, BSS ring Q=64, wptt_app via user, public
+    WPTT_STT_PARTIAL_CAP, nanosleep/log polish.
+
+ -- whistle-ptt authors <noreply@localhost>  Fri, 04 Dec 2026 22:25:00 +0100
+
+whistle-ptt (0.2.12) unstable; urgency=medium
+
+  * Autostart via default.target (CardputerZero never reaches graphical-session).
+
+ -- whistle-ptt authors <noreply@localhost>  Fri, 04 Dec 2026 21:22:00 +0100
+
+whistle-ptt (0.2.11) unstable; urgency=medium
+
+  * GitHub release package with Cactus Whistle model.
+
+ -- whistle-ptt authors <noreply@localhost>  Sat, 28 Nov 2026 22:00:00 +0100
+
 whistle-ptt (0.1.0) unstable; urgency=medium
 
   * Initial arm64 package: daemon binary, Whistle weights, systemd --user unit.

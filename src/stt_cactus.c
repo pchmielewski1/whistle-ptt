@@ -19,7 +19,6 @@
 #endif
 
 #define WPTT_STT_OUT_CAP 8192
-#define WPTT_STT_PARTIAL_CAP 4096
 /* ~30 s @ 16 kHz mono — full-utterance batch decode for sentence context. */
 #define WPTT_STT_PCM_MAX_SAMPLES (16000 * 30)
 

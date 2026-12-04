@@ -9,6 +9,9 @@ extern "C" {
 
 typedef struct wptt_stt wptt_stt;
 
+/* UTF-8 partial copy cap for wptt_stt_last_partial (and internal STT buffers). */
+#define WPTT_STT_PARTIAL_CAP 4096
+
 /* Loads Whistle model; kept resident until destroy. Returns 0 on success. */
 int wptt_stt_create(wptt_stt **out);
 void wptt_stt_destroy(wptt_stt *stt);

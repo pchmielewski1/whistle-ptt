@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG_NAME="whistle-ptt"
-PKG_VER="0.2.11"
+PKG_VER="0.2.13"
 ARCH="arm64"
 STAGE="${ROOT}/packaging/stage"
 OUT_DEB="${ROOT}/packaging/${PKG_NAME}_${PKG_VER}_${ARCH}.deb"

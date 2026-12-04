@@ -1,5 +1,5 @@
 Package: whistle-ptt
-Version: 0.2.11
+Version: 0.2.13
 Section: sound
 Priority: optional
 Architecture: arm64

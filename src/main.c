@@ -14,41 +14,41 @@
 
 #include <pthread.h>
 #include <signal.h>
+#include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include <time.h>
 
 enum {
     WPTT_CHUNK_CAP = 16000,
-    /* ~30 s @ 1 s/chunk — never drop while STT is slower than realtime. */
-    WPTT_CHUNK_Q = 32
+    WPTT_CHUNK_Q = 64  /* ~60 s @ 1 s/chunk; ~4 MiB BSS — never stack */
 };
 
-static volatile sig_atomic_t g_stop = 0;
+typedef struct wptt_chunk_ring {
+    float samples[WPTT_CHUNK_Q][WPTT_CHUNK_CAP];
+    size_t n[WPTT_CHUNK_Q];
+    int head, tail, count;
+    unsigned dropped;
+} wptt_chunk_ring;
 
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-static wptt_ptt *g_ptt = NULL;
-static wptt_stt *g_stt = NULL;
-static wptt_audio *g_audio = NULL;
+typedef struct wptt_app {
+    pthread_mutex_t mu;
+    wptt_chunk_ring q;
+    bool pending_down;
+    bool pending_up;
+    wptt_ptt *ptt;
+    wptt_stt *stt;
+    wptt_audio *audio;
+} wptt_app;
 
-/* Hotkey edges (set by hotkey thread, drained on main). */
-static int g_pending_down = 0;
-static int g_pending_up = 0;
+/* file-scope BSS — NOT in main(); ring ~4 MiB embedded */
+static wptt_app g_app = { .mu = PTHREAD_MUTEX_INITIALIZER };
+static volatile sig_atomic_t g_stop;
 
-/* Ring of PCM chunks from the audio thread → main (no drop while room). */
-static float g_q[WPTT_CHUNK_Q][WPTT_CHUNK_CAP];
-static size_t g_q_n[WPTT_CHUNK_Q];
-static int g_q_head = 0;
-static int g_q_tail = 0;
-static int g_q_count = 0;
-static unsigned g_q_dropped = 0;
-
-static void on_signal(int sig)
-{
-    (void)sig;
-    g_stop = 1;
-}
+static float s_pcm[WPTT_CHUNK_CAP];              /* main-thread scratch */
+static char s_partial[WPTT_STT_PARTIAL_CAP];     /* main-thread scratch */
 
 static void log_msg(const char *msg)
 {
@@ -56,63 +56,116 @@ static void log_msg(const char *msg)
     fflush(stderr);
 }
 
+static void log_fmt(const char *fmt, ...)
+{
+    va_list ap;
+
+    fprintf(stderr, "whistle-ptt: ");
+    va_start(ap, fmt);
+    (void)vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+static bool q_pop(wptt_app *app, float *dst, size_t *n_out)
+{
+    bool ready = false;
+
+    pthread_mutex_lock(&app->mu);
+    if (app->q.count > 0) {
+        *n_out = app->q.n[app->q.head];
+        memcpy(dst, app->q.samples[app->q.head], *n_out * sizeof(float));
+        app->q.head = (app->q.head + 1) % WPTT_CHUNK_Q;
+        app->q.count--;
+        ready = true;
+    }
+    pthread_mutex_unlock(&app->mu);
+    return ready;
+}
+
+static void publish_partial(wptt_app *app)
+{
+    wptt_text_view view;
+
+    if (!app->ptt || !app->stt)
+        return;
+    if (wptt_stt_last_partial(app->stt, s_partial, sizeof(s_partial)) == 0 &&
+        s_partial[0] != '\0') {
+        view.text = s_partial;
+        view.is_pending = 1;
+        (void)wptt_ptt_on_event(app->ptt, WPTT_PARTIAL_TEXT, &view);
+    }
+}
+
+static void feed_and_publish(wptt_app *app, const float *samples, size_t n,
+                             const char *feed_fail_msg)
+{
+    if (wptt_stt_feed_pcm_f32(app->stt, samples, n) != 0)
+        log_msg(feed_fail_msg);
+    else
+        publish_partial(app);
+}
+
+static void on_signal(int sig)
+{
+    (void)sig;
+    g_stop = 1;
+}
+
 static void audio_chunk_cb(const float *samples, size_t n, void *user)
 {
-    (void)user;
-    if (!samples || n == 0)
+    wptt_app *app = (wptt_app *)user;
+
+    if (!app || !samples || n == 0)
         return;
     if (n > (size_t)WPTT_CHUNK_CAP)
         n = (size_t)WPTT_CHUNK_CAP;
 
-    pthread_mutex_lock(&g_mu);
-    if (g_q_count < WPTT_CHUNK_Q) {
-        memcpy(g_q[g_q_tail], samples, n * sizeof(float));
-        g_q_n[g_q_tail] = n;
-        g_q_tail = (g_q_tail + 1) % WPTT_CHUNK_Q;
-        g_q_count++;
+    pthread_mutex_lock(&app->mu);
+    if (app->q.count < WPTT_CHUNK_Q) {
+        memcpy(app->q.samples[app->q.tail], samples, n * sizeof(float));
+        app->q.n[app->q.tail] = n;
+        app->q.tail = (app->q.tail + 1) % WPTT_CHUNK_Q;
+        app->q.count++;
     } else {
-        g_q_dropped++;
+        app->q.dropped++;
     }
-    pthread_mutex_unlock(&g_mu);
+    pthread_mutex_unlock(&app->mu);
 }
 
 static void hotkey_cb(int down, void *user)
 {
-    (void)user;
-    pthread_mutex_lock(&g_mu);
+    wptt_app *app = (wptt_app *)user;
+
+    if (!app)
+        return;
+    pthread_mutex_lock(&app->mu);
     if (down)
-        g_pending_down = 1;
+        app->pending_down = true;
     else
-        g_pending_up = 1;
-    pthread_mutex_unlock(&g_mu);
+        app->pending_up = true;
+    pthread_mutex_unlock(&app->mu);
 }
 
-static void drain_hotkey_edges(void)
+static void drain_hotkey_edges(wptt_app *app)
 {
-    int down = 0, up = 0;
+    bool down = false, up = false;
 
-    pthread_mutex_lock(&g_mu);
-    down = g_pending_down;
-    up = g_pending_up;
-    g_pending_down = 0;
-    g_pending_up = 0;
-    pthread_mutex_unlock(&g_mu);
+    pthread_mutex_lock(&app->mu);
+    down = app->pending_down;
+    up = app->pending_up;
+    app->pending_down = false;
+    app->pending_up = false;
+    pthread_mutex_unlock(&app->mu);
 
     if (down) {
         log_msg("PTT down");
-        if (!g_ptt || wptt_ptt_on_event(g_ptt, WPTT_PTT_DOWN, NULL) != 0) {
-            fprintf(stderr,
-                    "whistle-ptt: PTT down failed (audio/stt/overlay)\n");
-        } else if (g_stt) {
+        if (!app->ptt || wptt_ptt_on_event(app->ptt, WPTT_PTT_DOWN, NULL) != 0)
+            log_msg("PTT down failed (audio/stt/overlay)");
+        else if (app->stt) {
             /* Clip mode shows "..." until whole-clip decode on release. */
-            char partial[4096];
-            wptt_text_view view;
-            if (wptt_stt_last_partial(g_stt, partial, sizeof(partial)) == 0 &&
-                partial[0] != '\0') {
-                view.text = partial;
-                view.is_pending = 1;
-                (void)wptt_ptt_on_event(g_ptt, WPTT_PARTIAL_TEXT, &view);
-            }
+            publish_partial(app);
         }
     }
     if (up) {
@@ -123,88 +176,43 @@ static void drain_hotkey_edges(void)
          * decode was slower than realtime (6 s hold → 3 s WAV).
          */
         log_msg("PTT up (stop mic + flush queue)");
-        if (g_audio)
-            (void)wptt_audio_stop(g_audio);
-        while (g_ptt && g_stt && wptt_ptt_is_active(g_ptt)) {
-            float local[WPTT_CHUNK_CAP];
+        if (app->audio)
+            (void)wptt_audio_stop(app->audio);
+        while (app->ptt && app->stt && wptt_ptt_is_active(app->ptt)) {
             size_t n = 0;
-            int ready = 0;
-            char partial[4096];
-            wptt_text_view view;
 
-            pthread_mutex_lock(&g_mu);
-            if (g_q_count > 0) {
-                n = g_q_n[g_q_head];
-                memcpy(local, g_q[g_q_head], n * sizeof(float));
-                g_q_head = (g_q_head + 1) % WPTT_CHUNK_Q;
-                g_q_count--;
-                ready = 1;
-            }
-            pthread_mutex_unlock(&g_mu);
-            if (!ready)
+            if (!q_pop(app, s_pcm, &n))
                 break;
-            if (wptt_stt_feed_pcm_f32(g_stt, local, n) != 0)
-                log_msg("stt feed failed during flush");
-            else if (wptt_stt_last_partial(g_stt, partial, sizeof(partial)) ==
-                         0 &&
-                     partial[0] != '\0') {
-                view.text = partial;
-                view.is_pending = 1;
-                (void)wptt_ptt_on_event(g_ptt, WPTT_PARTIAL_TEXT, &view);
-            }
+            feed_and_publish(app, s_pcm, n, "stt feed failed during flush");
         }
-        pthread_mutex_lock(&g_mu);
-        dropped = g_q_dropped;
-        g_q_dropped = 0;
-        g_q_head = g_q_tail = g_q_count = 0;
-        pthread_mutex_unlock(&g_mu);
+        pthread_mutex_lock(&app->mu);
+        dropped = app->q.dropped;
+        app->q.dropped = 0;
+        app->q.head = app->q.tail = app->q.count = 0;
+        pthread_mutex_unlock(&app->mu);
         if (dropped)
-            fprintf(stderr, "whistle-ptt: WARNING dropped %u audio chunk(s)\n",
-                    dropped);
+            log_fmt("WARNING dropped %u audio chunk(s)", dropped);
 
-        if (!g_ptt || wptt_ptt_on_event(g_ptt, WPTT_PTT_UP, NULL) != 0)
+        if (!app->ptt || wptt_ptt_on_event(app->ptt, WPTT_PTT_UP, NULL) != 0)
             log_msg("PTT up failed");
     }
 }
 
-static void drain_audio_chunk(void)
+static void drain_audio_chunk(wptt_app *app)
 {
-    float local[WPTT_CHUNK_CAP];
     size_t n = 0;
-    char partial[4096];
-    wptt_text_view view;
-    int ready = 0;
 
-    if (!g_ptt || !g_stt)
+    if (!app->ptt || !app->stt)
         return;
     /* Keep queued PCM until ACTIVE — do not drop the first period. */
-    if (!wptt_ptt_is_active(g_ptt))
+    if (!wptt_ptt_is_active(app->ptt))
         return;
 
-    pthread_mutex_lock(&g_mu);
-    if (g_q_count > 0) {
-        n = g_q_n[g_q_head];
-        memcpy(local, g_q[g_q_head], n * sizeof(float));
-        g_q_head = (g_q_head + 1) % WPTT_CHUNK_Q;
-        g_q_count--;
-        ready = 1;
-    }
-    pthread_mutex_unlock(&g_mu);
-
-    if (!ready)
+    if (!q_pop(app, s_pcm, &n))
         return;
 
-    if (wptt_stt_feed_pcm_f32(g_stt, local, n) != 0) {
-        /* Soft-fail: keep session alive; next chunk or UP may still work. */
-        log_msg("stt feed failed (continuing)");
-        return;
-    }
-    if (wptt_stt_last_partial(g_stt, partial, sizeof(partial)) == 0 &&
-        partial[0] != '\0') {
-        view.text = partial;
-        view.is_pending = 1;
-        (void)wptt_ptt_on_event(g_ptt, WPTT_PARTIAL_TEXT, &view);
-    }
+    /* Soft-fail: keep session alive; next chunk or UP may still work. */
+    feed_and_publish(app, s_pcm, n, "stt feed failed (continuing)");
 }
 
 int main(void)
@@ -216,11 +224,9 @@ int main(void)
     wptt_hotkey *hotkey = NULL;
     wptt_ptt *ptt = NULL;
     wptt_ptt_deps deps;
-    struct sigaction sa;
+    struct sigaction sa = { .sa_handler = on_signal };
     int rc = 1;
 
-    memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = on_signal;
     sigemptyset(&sa.sa_mask);
     (void)sigaction(SIGINT, &sa, NULL);
     (void)sigaction(SIGTERM, &sa, NULL);
@@ -233,7 +239,7 @@ int main(void)
     }
     log_msg("stt model loaded");
 
-    if (wptt_audio_open(&audio, audio_chunk_cb, NULL) != 0) {
+    if (wptt_audio_open(&audio, audio_chunk_cb, &g_app) != 0) {
         log_msg("audio open failed");
         goto cleanup;
     }
@@ -246,23 +252,24 @@ int main(void)
         goto cleanup;
     }
 
-    memset(&deps, 0, sizeof(deps));
-    deps.stt = stt;
-    deps.audio = audio;
-    deps.overlay = overlay;
-    deps.paste = paste;
+    deps = (wptt_ptt_deps){
+        .stt = stt,
+        .audio = audio,
+        .overlay = overlay,
+        .paste = paste,
+    };
     if (wptt_ptt_create(&ptt, &deps) != 0) {
         log_msg("ptt create failed");
         goto cleanup;
     }
 
-    pthread_mutex_lock(&g_mu);
-    g_stt = stt;
-    g_ptt = ptt;
-    g_audio = audio;
-    pthread_mutex_unlock(&g_mu);
+    pthread_mutex_lock(&g_app.mu);
+    g_app.stt = stt;
+    g_app.ptt = ptt;
+    g_app.audio = audio;
+    pthread_mutex_unlock(&g_app.mu);
 
-    if (wptt_hotkey_open(&hotkey, hotkey_cb, NULL) != 0) {
+    if (wptt_hotkey_open(&hotkey, hotkey_cb, &g_app) != 0) {
         log_msg("hotkey open failed");
         goto cleanup;
     }
@@ -273,9 +280,11 @@ int main(void)
 
     log_msg("ready (Ctrl+M hold = PTT)");
     while (!g_stop) {
-        drain_hotkey_edges();
-        drain_audio_chunk();
-        usleep(5000);
+        struct timespec ts = { .tv_sec = 0, .tv_nsec = 5000000 };
+
+        drain_hotkey_edges(&g_app);
+        drain_audio_chunk(&g_app);
+        (void)nanosleep(&ts, NULL);
     }
 
     log_msg("stopping");
@@ -283,13 +292,13 @@ int main(void)
     rc = 0;
 
 cleanup:
-    pthread_mutex_lock(&g_mu);
-    g_ptt = NULL;
-    g_stt = NULL;
-    g_audio = NULL;
-    g_q_head = g_q_tail = g_q_count = 0;
-    g_q_dropped = 0;
-    pthread_mutex_unlock(&g_mu);
+    pthread_mutex_lock(&g_app.mu);
+    g_app.ptt = NULL;
+    g_app.stt = NULL;
+    g_app.audio = NULL;
+    g_app.q.head = g_app.q.tail = g_app.q.count = 0;
+    g_app.q.dropped = 0;
+    pthread_mutex_unlock(&g_app.mu);
 
     wptt_hotkey_close(hotkey);
     wptt_ptt_destroy(ptt);
